@@ -10,7 +10,7 @@ From: python:3.11-slim
     # TORCH_INDEX and QUANT_INSTALL are build args set per backend by build_images.sh
     pip install --no-cache-dir torch torchvision --index-url {{ TORCH_INDEX }}
     pip install --no-cache-dir \
-        "flwr[simulation]" \
+        "flwr[simulation]>=1.46.0,<1.47.0" \
         flwr-datasets \
         omegaconf \
         codecarbon \
@@ -29,7 +29,8 @@ From: python:3.11-slim
 %runscript
     FLWR_LOG_LEVEL="${FLWR_LOG_LEVEL:-WARNING}" flower-supernode \
         --insecure \
-        --superlink             "${SUPERLINK_IP}:9092" \
-        --clientappio-api-address 0.0.0.0:9094 \
-        --isolation             subprocess \
-        --node-config           "partition-id=${PARTITION_ID} num-partitions=${NUM_PARTITIONS}"
+        --superlink   "${SUPERLINK_IP}:9092" \
+        --isolation   subprocess \
+        --host        127.0.0.1 \
+        --port        9094 \
+        --node-config "partition-id=${PARTITION_ID} num-partitions=${NUM_PARTITIONS}"

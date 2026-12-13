@@ -51,10 +51,11 @@ for i in $(seq 0 $((CLIENTS_PER_NODE - 1))); do
         "${SIF}" \
         flower-supernode \
             --insecure \
-            --superlink               "${SUPERLINK_IP}:9092" \
-            --clientappio-api-address "0.0.0.0:${port}" \
-            --isolation               subprocess \
-            --node-config             "partition-id=${pid_id} num-partitions=${NUM_PARTITIONS}" \
+            --superlink   "${SUPERLINK_IP}:9092" \
+            --isolation   subprocess \
+            --host        127.0.0.1 \
+            --port        "${port}" \
+            --node-config "partition-id=${pid_id} num-partitions=${NUM_PARTITIONS}" \
         > "${log_file}" 2>&1 &
     pids+=("$!")
 done
