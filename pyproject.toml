@@ -28,7 +28,7 @@ llm = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["server.py", "client.py", "task.py", "llm_pipeline.py", "enerfl"]
+packages = ["server.py", "client.py", "task.py", "llm_pipeline.py", "enerfl/src/enerfl"]
 
 [tool.flwr.app]
 publisher = "enerfl"
