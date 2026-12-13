@@ -6,8 +6,8 @@ From: python:3.11-slim
     version 1.31.0
 
 %post
-    pip install --no-cache-dir \
-        torch torchvision --index-url https://download.pytorch.org/whl/cpu
+    # TORCH_INDEX and QUANT_INSTALL are build args set per backend by build_images.sh
+    pip install --no-cache-dir torch torchvision --index-url {{ TORCH_INDEX }}
     pip install --no-cache-dir \
         "flwr[simulation]" \
         flwr-datasets \
@@ -16,9 +16,9 @@ From: python:3.11-slim
         transformers \
         peft \
         trl \
-        bitsandbytes \
         accelerate \
         sentencepiece
+    {{ QUANT_INSTALL }}
     mkdir -p /state /project
 
 %environment
