@@ -1,0 +1,6 @@
+# Scripts and config run on Linux and HPC nodes, so keep LF endings even when
+# edited on Windows, otherwise bash and apptainer fail on the trailing CR.
+*.sh       text eol=lf
+*.conf     text eol=lf
+*.def      text eol=lf
+*.example  text eol=lf
