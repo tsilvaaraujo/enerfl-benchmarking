@@ -9,7 +9,7 @@ From: python:3.11-slim
     # TORCH_INDEX and QUANT_INSTALL are build args set per backend by build_images.sh
     pip install --no-cache-dir torch torchvision --index-url {{ TORCH_INDEX }}
     pip install --no-cache-dir \
-        "flwr[simulation]" \
+        "flwr[simulation]>=1.46.0,<1.47.0" \
         flwr-datasets \
         omegaconf \
         codecarbon \
@@ -29,25 +29,24 @@ From: python:3.11-slim
     FLWR_LOG_LEVEL="${FLWR_LOG_LEVEL:-WARNING}" flower-superlink \
         --insecure \
         --isolation process \
-        --fleet-api-address 0.0.0.0:9092 \
-        --serverappio-api-address 0.0.0.0:9091 \
-        --control-api-address 0.0.0.0:9093 &
+        --disable-runtime-dependency-installation \
+        --host 0.0.0.0 \
+        --port 9092 &
     SUPERLINK_PID=$!
 
-    until python3 -c "import socket; s=socket.socket(); s.connect(('127.0.0.1',9093)); s.close()" 2>/dev/null; do sleep 1; done
+    until python3 -c "import socket; s=socket.socket(); s.connect(('127.0.0.1',9092)); s.close()" 2>/dev/null; do sleep 1; done
     sleep 5
 
     flower-superexec \
         --insecure \
-        --plugin-type serverapp \
-        --appio-api-address 127.0.0.1:9091 &
+        --runtime-api-address 127.0.0.1:9092 &
     SUPEREXEC_PID=$!
 
     echo "Waiting 30s for clients to connect..."
     sleep 30
 
     mkdir -p ~/.flwr
-    printf '[superlink.local-deployment]\naddress = "127.0.0.1:9093"\ninsecure = true\n' > ~/.flwr/config.toml
+    printf '[superlink.local-deployment]\naddress = "127.0.0.1:9092"\ninsecure = true\n' > ~/.flwr/config.toml
 
     cd /project
 
