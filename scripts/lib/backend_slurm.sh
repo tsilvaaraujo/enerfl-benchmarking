@@ -3,9 +3,12 @@
 backend_submit() {
     local dep=()
     [[ -n "${B_DEP:-}" ]] && dep=(--dependency=afterany:"${B_DEP}")
+    local account=()
+    [[ -n "${B_ACCOUNT:-}" ]] && account=(--account="${B_ACCOUNT}")
     sbatch --parsable \
         --job-name="${B_TAG}" \
         --partition="${B_PARTITION}" \
+        ${account[@]+"${account[@]}"} \
         --nodes="${B_NODES}" \
         --ntasks-per-node=1 \
         --time="${B_WALLTIME}" \

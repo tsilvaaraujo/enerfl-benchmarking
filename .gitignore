@@ -9,6 +9,7 @@ venv/
 results/
 state/
 scripts/logs/
+scripts/conf/frontier.env
 superlink_ip.txt
 *.out
 *.err
