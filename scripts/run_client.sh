@@ -19,6 +19,16 @@ SIF="${PROJECT_DIR}/${SUPERNODE_SIF}"
 LOG_DIR="${PROJECT_DIR}/state/${JOB_ID:-local}/client_logs"
 mkdir -p "${LOG_DIR}"
 
+HF_ARGS=()
+if [[ -n "${HF_CACHE_DIR:-}" ]]; then
+    HF_ARGS=(
+        --bind "${HF_CACHE_DIR}:${HF_CACHE_DIR}"
+        --env  "HF_HOME=${HF_CACHE_DIR}"
+        --env  "HF_HUB_OFFLINE=1"
+        --env  "HF_DATASETS_OFFLINE=1"
+    )
+fi
+
 echo "[client] $(hostname) clients/node=${CLIENTS_PER_NODE} base=${PARTITION_ID_BASE} link=${SUPERLINK_IP}"
 
 pids=()
@@ -30,6 +40,7 @@ for i in $(seq 0 $((CLIENTS_PER_NODE - 1))); do
 
     "${CONTAINER_CMD}" exec \
         --bind "${PROJECT_DIR}:/project:ro" \
+        ${HF_ARGS[@]+"${HF_ARGS[@]}"} \
         --env  "SUPERLINK_IP=${SUPERLINK_IP}" \
         --env  "PARTITION_ID=${pid_id}" \
         --env  "NUM_PARTITIONS=${NUM_PARTITIONS}" \

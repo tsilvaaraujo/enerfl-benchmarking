@@ -30,10 +30,21 @@ PROFILE_CSV_HOST="${RESULTS_DIR}/${CSV_NAME}"
 PROFILE_CSV_CONTAINER="/results/${CSV_NAME}"
 echo "[server] $(hostname) ip=${SUPERLINK_IP} csv=${PROFILE_CSV_HOST} mode=${PROFILER_MODE}"
 
+HF_ARGS=()
+if [[ -n "${HF_CACHE_DIR:-}" ]]; then
+    HF_ARGS=(
+        --bind "${HF_CACHE_DIR}:${HF_CACHE_DIR}"
+        --env "HF_HOME=${HF_CACHE_DIR}"
+        --env "HF_HUB_OFFLINE=1"
+        --env "HF_DATASETS_OFFLINE=1"
+    )
+fi
+
 set +e
 "${CONTAINER_CMD}" run \
     --bind "${PROJECT_DIR}:/project" \
     --bind "${RESULTS_DIR}:/results" \
+    ${HF_ARGS[@]+"${HF_ARGS[@]}"} \
     --env "SUPERLINK_IP=${SUPERLINK_IP}" \
     --env "PROFILE_CSV=${PROFILE_CSV_CONTAINER}" \
     --env "ALGO=${ALGO_TAG}" \
