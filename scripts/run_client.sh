@@ -38,8 +38,14 @@ for i in $(seq 0 $((CLIENTS_PER_NODE - 1))); do
     log_file="${LOG_DIR}/supernode_p${pid_id}_$(hostname -s).log"
     echo "[client] spawn partition-id=${pid_id} port=${port} -> ${log_file}"
 
+    miopen_dir="/tmp/miopen-${USER:-flwr}-${JOB_ID:-local}-$(hostname -s)-p${pid_id}"
+    mkdir -p "${miopen_dir}"
+
     "${CONTAINER_CMD}" exec \
         --bind "${PROJECT_DIR}:/project:ro" \
+        --bind "${miopen_dir}:${miopen_dir}" \
+        --env  "MIOPEN_USER_DB_PATH=${miopen_dir}" \
+        --env  "MIOPEN_CUSTOM_CACHE_DIR=${miopen_dir}" \
         ${HF_ARGS[@]+"${HF_ARGS[@]}"} \
         --env  "SUPERLINK_IP=${SUPERLINK_IP}" \
         --env  "PARTITION_ID=${pid_id}" \
