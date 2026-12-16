@@ -54,6 +54,7 @@ for i in $(seq 0 $((CLIENTS_PER_NODE - 1))); do
         --env  "MODEL_NAME=${MODEL_NAME:-unknown}" \
         --env  "DATASET=${DATASET:-unknown}" \
         --env  "PROFILER_MODE=${PROFILER_MODE:-on}" \
+        --env  "CODECARBON_COUNTRY_ISO_CODE=${CODECARBON_COUNTRY_ISO_CODE:-USA}" \
         "${SIF}" \
         flower-supernode \
             --insecure \
