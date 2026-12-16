@@ -97,7 +97,9 @@ def main(grid: Grid, context) -> None:
         enable_update_count=True,
         enable_payload_size=True,
         enable_carbon=True,
-        carbon_tracker_kwargs={"country_iso_code": "FRA"},
+        carbon_tracker_kwargs={
+            "country_iso_code": os.environ.get("CODECARBON_COUNTRY_ISO_CODE", "USA")
+        },
         stream_csv_path=os.environ.get("PROFILE_CSV"),
         network_interface=os.environ.get("NETWORK_INTERFACE"),
         algorithm_name=algo_name,

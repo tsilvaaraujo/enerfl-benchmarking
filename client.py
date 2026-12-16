@@ -19,6 +19,8 @@ from llm_pipeline import (
 from enerfl import ClientProfiler
 from task import get_model, load_data, get_model_params, set_model_params
 
+COUNTRY_ISO_CODE = os.environ.get("CODECARBON_COUNTRY_ISO_CODE", "USA")
+
 app = ClientApp()
 
 
@@ -27,7 +29,7 @@ def _eager_carbon_init() -> None:
         return
     from enerfl.carbon import get_global_tracker
 
-    get_global_tracker(country_iso_code="FRA")
+    get_global_tracker(country_iso_code=COUNTRY_ISO_CODE)
 
 
 _eager_carbon_init()
@@ -68,7 +70,7 @@ def train(msg: Message, context: Context):
             enable_carbon=True,
             algorithm_name=algo_name,
             enabled=profiler_enabled,
-            country_iso_code="FRA",
+            country_iso_code=COUNTRY_ISO_CODE,
         )
 
         cfg = build_llm_config(context.run_config)
@@ -130,7 +132,7 @@ def train(msg: Message, context: Context):
         enable_carbon=True,
         algorithm_name=algo_name,
         enabled=profiler_enabled,
-        country_iso_code="FRA",
+        country_iso_code=COUNTRY_ISO_CODE,
     )
 
     with cp.stage("model_creation"):
@@ -197,7 +199,7 @@ def evaluate(msg: Message, context: Context):
             enable_carbon=True,
             algorithm_name=algo_name,
             enabled=profiler_enabled,
-            country_iso_code="FRA",
+            country_iso_code=COUNTRY_ISO_CODE,
         )
 
         cfg = build_llm_config(context.run_config)
@@ -243,7 +245,7 @@ def evaluate(msg: Message, context: Context):
         enable_carbon=True,
         algorithm_name=algo_name,
         enabled=profiler_enabled,
-        country_iso_code="FRA",
+        country_iso_code=COUNTRY_ISO_CODE,
     )
 
     with cp.stage("model_creation"):
