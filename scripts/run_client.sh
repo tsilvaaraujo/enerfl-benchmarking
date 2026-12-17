@@ -19,6 +19,9 @@ SIF="${PROJECT_DIR}/${SUPERNODE_SIF}"
 LOG_DIR="${PROJECT_DIR}/state/${JOB_ID:-local}/client_logs"
 mkdir -p "${LOG_DIR}"
 
+ENERGY_DIR="${PROJECT_DIR}/results/energy"
+mkdir -p "${ENERGY_DIR}"
+
 HF_ARGS=()
 if [[ -n "${HF_CACHE_DIR:-}" ]]; then
     HF_ARGS=(
@@ -29,7 +32,7 @@ if [[ -n "${HF_CACHE_DIR:-}" ]]; then
     )
 fi
 
-start_energy_recorder "${PROJECT_DIR}/results/energy"
+start_energy_recorder "${ENERGY_DIR}"
 
 echo "[client] $(hostname) clients/node=${CLIENTS_PER_NODE} base=${PARTITION_ID_BASE} link=${SUPERLINK_IP}"
 
@@ -46,8 +49,10 @@ for i in $(seq 0 $((CLIENTS_PER_NODE - 1))); do
     "${CONTAINER_CMD}" exec \
         --bind "${PROJECT_DIR}:/project:ro" \
         --bind "${miopen_dir}:${miopen_dir}" \
+        --bind "${ENERGY_DIR}:/energy_out" \
         --env  "MIOPEN_USER_DB_PATH=${miopen_dir}" \
         --env  "MIOPEN_CUSTOM_CACHE_DIR=${miopen_dir}" \
+        --env  "ENERGY_EVENTS_DIR=/energy_out" \
         ${HF_ARGS[@]+"${HF_ARGS[@]}"} \
         --env  "SUPERLINK_IP=${SUPERLINK_IP}" \
         --env  "PARTITION_ID=${pid_id}" \
