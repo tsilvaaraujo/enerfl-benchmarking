@@ -13,6 +13,21 @@ from enerfl.energy import (
 )
 
 
+def _backend_name(source) -> str:
+    return type(source).__module__.rsplit(".", 1)[-1]
+
+
+def _summary(sources) -> str:
+    counts: dict[tuple[str, str], int] = {}
+    for source in sources:
+        key = (source.domain.name.lower(), _backend_name(source))
+        counts[key] = counts.get(key, 0) + 1
+    return ", ".join(
+        f"{domain} x{count} via {backend}"
+        for (domain, backend), count in sorted(counts.items())
+    )
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out-dir", required=True)
@@ -21,8 +36,12 @@ def main() -> int:
     args = parser.parse_args()
 
     sources = select_sources(AUTOMATIC_BACKENDS)
-    labels = sorted(f"{source.domain.name.lower()}:{source.device}" for source in sources)
+    labels = sorted(
+        f"{source.domain.name.lower()}:{source.device} ({_backend_name(source)})"
+        for source in sources
+    )
     print(f"[energy_recorder] host={args.host} sources={labels}", flush=True)
+    print(f"[energy_recorder] host={args.host} summary: {_summary(sources)}", flush=True)
     if not sources:
         print("[energy_recorder] no energy sources discovered, exiting", flush=True)
         return 0
