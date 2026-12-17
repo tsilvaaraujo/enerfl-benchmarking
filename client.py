@@ -54,6 +54,20 @@ def _extract_batch(batch, device):
         raise ValueError("Unsupported batch type for training.")
     return inputs.to(device), labels.to(device)
 
+
+def _log_device(device) -> None:
+    if device.type != "cuda":
+        print(f"[device] using {device}", flush=True)
+        return
+    count = torch.cuda.device_count()
+    index = device.index if device.index is not None else torch.cuda.current_device()
+    name = torch.cuda.get_device_name(index)
+    print(
+        f"[device] using cuda:{index} ({name}) of {count} visible gpu(s)",
+        flush=True,
+    )
+
+
 @app.train()
 def train(msg: Message, context: Context):
     show_profiler_summary = os.environ.get("PROFILER_SUMMARY", "").lower() in (
@@ -139,6 +153,7 @@ def train(msg: Message, context: Context):
         model = get_model()
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         model.to(device)
+        _log_device(device)
 
     with cp.stage("model_deserialization"):
         ndarrays = msg.content["arrays"].to_numpy_ndarrays()
@@ -252,6 +267,7 @@ def evaluate(msg: Message, context: Context):
         model = get_model()
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
         model.to(device)
+        _log_device(device)
 
     with cp.stage("model_deserialization"):
         ndarrays = msg.content["arrays"].to_numpy_ndarrays()
