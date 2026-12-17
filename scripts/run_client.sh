@@ -29,6 +29,8 @@ if [[ -n "${HF_CACHE_DIR:-}" ]]; then
     )
 fi
 
+start_energy_recorder "${PROJECT_DIR}/results/energy"
+
 echo "[client] $(hostname) clients/node=${CLIENTS_PER_NODE} base=${PARTITION_ID_BASE} link=${SUPERLINK_IP}"
 
 pids=()
@@ -69,6 +71,7 @@ done
 
 cleanup() {
     for p in "${pids[@]}"; do kill "${p}" 2>/dev/null || true; done
+    stop_energy_recorder
 }
 trap cleanup EXIT TERM INT
 

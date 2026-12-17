@@ -40,6 +40,9 @@ if [[ -n "${HF_CACHE_DIR:-}" ]]; then
     )
 fi
 
+start_energy_recorder "${RESULTS_DIR}/energy"
+trap stop_energy_recorder EXIT TERM INT
+
 set +e
 "${CONTAINER_CMD}" run \
     --bind "${PROJECT_DIR}:/project" \
@@ -57,6 +60,8 @@ set +e
     "${PROJECT_DIR}/${SUPERLINK_SIF}"
 rc=$?
 set -e
+
+stop_energy_recorder
 
 if [[ "${NODE_PROJECT_DIR}" != "${HOME_PROJECT_DIR}" && -f "${PROFILE_CSV_HOST}" ]]; then
     mkdir -p "${HOME_PROJECT_DIR}/results"

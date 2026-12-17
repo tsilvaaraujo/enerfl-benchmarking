@@ -45,6 +45,34 @@ stage_project() {
     fi
 }
 
+ENERGY_RECORDER_PID=""
+
+start_energy_recorder() {
+    [[ "${ENERGY_RECORDER:-0}" == "1" ]] || return 0
+    local out="${1:?energy out dir required}"
+    local src="${ENERGY_SRC:-${NODE_PROJECT_DIR}/enerfl/src}"
+    local log="${out}/recorder_$(hostname -s).log"
+    mkdir -p "${out}"
+    (
+        set +e
+        eval "${ENERGY_RECORDER_PRELUDE:-true}"
+        export PYTHONPATH="${src}:${PYTHONPATH:-}"
+        exec "${ENERGY_RECORDER_PYTHON:-python3}" \
+            "${SCRIPTS_DIR}/energy_recorder.py" \
+            --out-dir "${out}" \
+            --host "$(hostname -s)"
+    ) >> "${log}" 2>&1 &
+    ENERGY_RECORDER_PID=$!
+    echo "[energy] recorder pid=${ENERGY_RECORDER_PID} log=${log}"
+}
+
+stop_energy_recorder() {
+    [[ -n "${ENERGY_RECORDER_PID}" ]] || return 0
+    kill -TERM "${ENERGY_RECORDER_PID}" 2>/dev/null || true
+    wait "${ENERGY_RECORDER_PID}" 2>/dev/null || true
+    ENERGY_RECORDER_PID=""
+}
+
 parse_oar_job_id() {
     grep -oE 'OAR_JOB_ID=[0-9]+' | head -n1 | cut -d= -f2
 }
