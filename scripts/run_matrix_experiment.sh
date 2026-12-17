@@ -9,6 +9,7 @@ Usage: run_matrix_experiment.sh [options]
   --scheduler slurm|oar   backend to use (default from cluster.conf)
   --partition NAME        Slurm partition / OAR cluster name
   --account NAME          Slurm allocation account (required on Frontier)
+  --qos NAME              Slurm QOS (e.g. debug, develop)
   --nodes N               total nodes per run (1 server + N-1 clients)
   --walltime T            walltime per run (default: backend default)
   --when day|night        OAR -t constraint (day=workhours <=1h, night=nights/weekends)
@@ -25,6 +26,7 @@ while [[ $# -gt 0 ]]; do
         --scheduler) export SCHEDULER="$2"; shift 2 ;;
         --partition) export PARTITION="$2"; shift 2 ;;
         --account)   export ACCOUNT="$2"; shift 2 ;;
+        --qos)       export QOS="$2"; shift 2 ;;
         --nodes)     export NUM_NODES="$2"; shift 2 ;;
         --walltime)  WALLTIME="$2"; shift 2 ;;
         --when)      export OAR_JOB_TYPE="$2"; shift 2 ;;
@@ -64,6 +66,7 @@ echo "EnerFL matrix experiment"
 echo "   scheduler    = ${SCHEDULER}"
 echo "   partition    = ${PARTITION}"
 echo "   account      = ${ACCOUNT:-none}"
+echo "   qos          = ${QOS:-none}"
 echo "   nodes/run    = ${NUM_NODES} (1 server + $((NUM_NODES - 1)) clients)"
 echo "   walltime/run = ${WALLTIME}"
 echo "   when         = ${OAR_JOB_TYPE:-auto}"
@@ -97,10 +100,11 @@ EOF
     B_NODES="${NUM_NODES}"
     B_PARTITION="${PARTITION}"
     B_ACCOUNT="${ACCOUNT}"
+    B_QOS="${QOS}"
     B_DEP="${prev_job}"
     B_LOG_DIR="${LOG_DIR}"
     B_CMD="bash '${SCRIPTS_DIR}/job.sh' '${env_file}'"
-    export B_TAG B_WALLTIME B_NODES B_PARTITION B_ACCOUNT B_DEP B_LOG_DIR B_CMD
+    export B_TAG B_WALLTIME B_NODES B_PARTITION B_ACCOUNT B_QOS B_DEP B_LOG_DIR B_CMD
 
     job_id="$(backend_submit)"
     [[ -n "${job_id}" ]] || { echo "ERROR: submit failed for run ${run_num}." >&2; exit 1; }
