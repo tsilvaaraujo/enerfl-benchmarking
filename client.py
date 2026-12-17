@@ -1,4 +1,5 @@
 import os
+import socket
 import torch
 import torch.nn as nn
 from flwr.clientapp import ClientApp
@@ -20,6 +21,17 @@ from enerfl import ClientProfiler
 from task import get_model, load_data, get_model_params, set_model_params
 
 COUNTRY_ISO_CODE = os.environ.get("CODECARBON_COUNTRY_ISO_CODE", "USA")
+
+
+def _make_phase_log():
+    try:
+        from enerfl.energy import PhaseLogWriter
+    except Exception:
+        return None
+    out_dir = os.environ.get("ENERGY_EVENTS_DIR", "/results/energy")
+    host = socket.gethostname().split(".")[0]
+    return PhaseLogWriter.for_host(out_dir, host=host)
+
 
 app = ClientApp()
 
@@ -85,6 +97,7 @@ def train(msg: Message, context: Context):
             algorithm_name=algo_name,
             enabled=profiler_enabled,
             country_iso_code=COUNTRY_ISO_CODE,
+            phase_log=_make_phase_log(),
         )
 
         cfg = build_llm_config(context.run_config)
@@ -147,6 +160,7 @@ def train(msg: Message, context: Context):
         algorithm_name=algo_name,
         enabled=profiler_enabled,
         country_iso_code=COUNTRY_ISO_CODE,
+        phase_log=_make_phase_log(),
     )
 
     with cp.stage("model_creation"):
@@ -215,6 +229,7 @@ def evaluate(msg: Message, context: Context):
             algorithm_name=algo_name,
             enabled=profiler_enabled,
             country_iso_code=COUNTRY_ISO_CODE,
+            phase_log=_make_phase_log(),
         )
 
         cfg = build_llm_config(context.run_config)
@@ -261,6 +276,7 @@ def evaluate(msg: Message, context: Context):
         algorithm_name=algo_name,
         enabled=profiler_enabled,
         country_iso_code=COUNTRY_ISO_CODE,
+        phase_log=_make_phase_log(),
     )
 
     with cp.stage("model_creation"):
