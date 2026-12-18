@@ -1,4 +1,5 @@
 import os
+import socket
 import time
 from logging import INFO
 
@@ -29,6 +30,16 @@ from enerfl import Profiler, profiled
 from task import get_model, get_model_params
 
 app = ServerApp()
+
+
+def _make_phase_log():
+    try:
+        from enerfl.energy import PhaseLogWriter
+    except Exception:
+        return None
+    out_dir = os.environ.get("ENERGY_EVENTS_DIR", "/results/energy")
+    host = socket.gethostname().split(".")[0]
+    return PhaseLogWriter.for_host(out_dir, host=host)
 
 
 def _is_llm_run() -> bool:
@@ -127,7 +138,7 @@ def main(grid: Grid, context) -> None:
         network_interface=os.environ.get("NETWORK_INTERFACE"),
         algorithm_name=algo_name,
     )
-    strategy = profiled(strategy, profiler)
+    strategy = profiled(strategy, profiler, phase_log=_make_phase_log())
 
     connect_timeout = float(context.run_config.get("connect-timeout", 1800.0))
 
