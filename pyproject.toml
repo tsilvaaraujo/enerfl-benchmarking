@@ -25,6 +25,10 @@ llm = [
     "sentencepiece>=0.2.0",
     "hf_transfer>=0.1.8",
 ]
+gnn = [
+    "torch-geometric>=2.5.0",
+    "ogb>=1.3.6",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["server.py", "client.py", "task.py", "llm_pipeline.py", "enerfl/src/enerfl"]

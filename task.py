@@ -17,9 +17,11 @@ VISION_DATASETS = {"MNIST", "FEMNIST", "CIFAR-10", "CIFAR-100"}
 TEXT_DATASETS = {"Sentiment140"}
 AUDIO_DATASETS = {"Ambient Acoustic Context"}
 LLM_DATASETS = {"Alpaca-GPT4"}
+GRAPH_DATASETS = {"ogbg-molhiv"}
 
 VISION_MODELS = {"EfficientNet-B0", "ResNet-50", "VGG-16", "ViT-B/16"}
 SEQUENCE_MODELS = {"LSTM"}
+GRAPH_MODELS = {"GIN"}
 TOKEN_MODEL = "OpenLLaMA"
 
 DATASET_REGISTRY = {
@@ -68,6 +70,7 @@ def _infer_num_classes(dataset_name: str) -> int:
         "FEMNIST": 62,
         "CIFAR-10": 10,
         "CIFAR-100": 100,
+        "ogbg-molhiv": 2,
         "Sentiment140": 2,
         "Ambient Acoustic Context": 35,
         "Alpaca-GPT4": 2,
@@ -152,6 +155,12 @@ def get_model(
         weights = models.ViT_B_16_Weights.DEFAULT if use_pretrained else None
         model = models.vit_b_16(weights=weights)
         model.heads.head = nn.Linear(model.heads.head.in_features, num_classes)
+    elif model_name == "GIN":
+        from graph import GIN
+
+        hidden_dim = _env_int("GNN_HIDDEN_DIM", 300)
+        num_layers = _env_int("GNN_NUM_LAYERS", 5)
+        model = GIN(hidden_dim=hidden_dim, num_classes=num_classes, num_layers=num_layers)
     elif model_name == "LSTM":
         hidden_dim = _env_int("LSTM_HIDDEN_DIM", 256)
         num_layers = _env_int("LSTM_NUM_LAYERS", 2)
@@ -253,6 +262,14 @@ def load_data(partition_id, num_partitions, batch_size=32):
 
     if dataset_name in LLM_DATASETS or model_name == TOKEN_MODEL:
         raise ValueError("LLM datasets must be loaded via llm_pipeline.")
+
+    if dataset_name in GRAPH_DATASETS:
+        from graph import load_graph_data
+
+        root = os.environ.get("GRAPH_DATA_ROOT", "data_graph")
+        return load_graph_data(
+            partition_id, num_partitions, batch_size, root, dataset_name
+        )
 
     if dataset_name not in DATASET_REGISTRY:
         raise ValueError(f"Dataset {dataset_name} is not supported.")
