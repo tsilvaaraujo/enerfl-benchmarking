@@ -27,7 +27,7 @@ from llm_pipeline import (
     set_llm_state,
 )
 from enerfl import Profiler, profiled
-from strategies import FedDyn, FedExP
+from strategies import SCAFFOLD, FedDyn, FedExP
 from task import get_model, get_model_params
 
 app = ServerApp()
@@ -92,6 +92,10 @@ def _build_strategy(algo_name: str, fraction_train: float, fraction_eval: float)
     if algo_name == "FedDyn":
         alpha = float(os.environ.get("FEDDYN_ALPHA", "0.1") or 0.1)
         return FedDyn(**common, alpha=alpha, num_devices=n)
+    if algo_name == "SCAFFOLD":
+        lr = float(os.environ.get("SCAFFOLD_LR", "0.01") or 0.01)
+        global_lr = float(os.environ.get("SCAFFOLD_GLOBAL_LR", "1.0") or 1.0)
+        return SCAFFOLD(**common, lr=lr, global_lr=global_lr, num_devices=n)
     if algo_name == "FedMedian":
         return FedMedian(**common)
     if algo_name == "FedTrimmedAvg":
