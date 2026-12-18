@@ -17,7 +17,7 @@ VISION_DATASETS = {"MNIST", "FEMNIST", "CIFAR-10", "CIFAR-100"}
 TEXT_DATASETS = {"Sentiment140"}
 AUDIO_DATASETS = {"Ambient Acoustic Context"}
 LLM_DATASETS = {"Alpaca-GPT4"}
-GRAPH_DATASETS = {"ogbg-molhiv"}
+GRAPH_DATASETS = {"ogbg-molhiv", "ogbg-ppa"}
 
 VISION_MODELS = {"EfficientNet-B0", "ResNet-50", "VGG-16", "ViT-B/16"}
 SEQUENCE_MODELS = {"LSTM"}
@@ -71,6 +71,7 @@ def _infer_num_classes(dataset_name: str) -> int:
         "CIFAR-10": 10,
         "CIFAR-100": 100,
         "ogbg-molhiv": 2,
+        "ogbg-ppa": 37,
         "Sentiment140": 2,
         "Ambient Acoustic Context": 35,
         "Alpaca-GPT4": 2,
@@ -160,7 +161,20 @@ def get_model(
 
         hidden_dim = _env_int("GNN_HIDDEN_DIM", 300)
         num_layers = _env_int("GNN_NUM_LAYERS", 5)
-        model = GIN(hidden_dim=hidden_dim, num_classes=num_classes, num_layers=num_layers)
+        if dataset_name == "ogbg-ppa":
+            model = GIN(
+                hidden_dim=hidden_dim,
+                num_classes=num_classes,
+                num_layers=num_layers,
+                node_encoder="embedding",
+                edge_dim=7,
+            )
+        else:
+            model = GIN(
+                hidden_dim=hidden_dim,
+                num_classes=num_classes,
+                num_layers=num_layers,
+            )
     elif model_name == "LSTM":
         hidden_dim = _env_int("LSTM_HIDDEN_DIM", 256)
         num_layers = _env_int("LSTM_NUM_LAYERS", 2)
