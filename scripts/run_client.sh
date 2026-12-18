@@ -29,6 +29,7 @@ if [[ -n "${HF_CACHE_DIR:-}" ]]; then
         --env  "HF_HOME=${HF_CACHE_DIR}"
         --env  "HF_HUB_OFFLINE=1"
         --env  "HF_DATASETS_OFFLINE=1"
+        --env  "GRAPH_DATA_ROOT=${GRAPH_DATA_ROOT:-${HF_CACHE_DIR}/ogb}"
     )
 fi
 
