@@ -5,7 +5,18 @@ from logging import INFO
 from flwr.common import log
 from flwr.common import ArrayRecord, ConfigRecord, MetricRecord
 from flwr.serverapp import Grid, ServerApp
-from flwr.serverapp.strategy import FedAdam, FedAdagrad, FedAvg, FedAvgM, FedProx
+from flwr.serverapp.strategy import (
+    Bulyan,
+    FedAdagrad,
+    FedAdam,
+    FedAvg,
+    FedAvgM,
+    FedMedian,
+    FedProx,
+    FedTrimmedAvg,
+    Krum,
+    MultiKrum,
+)
 
 from llm_pipeline import (
     build_llm_config,
@@ -63,6 +74,22 @@ def _build_strategy(algo_name: str, fraction_train: float, fraction_eval: float)
         return FedAdagrad(**common)
     if algo_name == "FedAdam":
         return FedAdam(**common)
+    if algo_name == "FedMedian":
+        return FedMedian(**common)
+    if algo_name == "FedTrimmedAvg":
+        beta = float(os.environ.get("TRIMMED_MEAN_BETA", "0.2") or 0.2)
+        return FedTrimmedAvg(**common, beta=beta)
+    malicious = int(os.environ.get("NUM_MALICIOUS_NODES", "0") or 0)
+    if algo_name == "Krum":
+        return Krum(**common, num_malicious_nodes=malicious)
+    if algo_name == "MultiKrum":
+        return MultiKrum(
+            **common,
+            num_malicious_nodes=malicious,
+            num_nodes_to_select=max(n - malicious, 1),
+        )
+    if algo_name == "Bulyan":
+        return Bulyan(**common, num_malicious_nodes=malicious)
     return FedAvg(**common)
 
 
