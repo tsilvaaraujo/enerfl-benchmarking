@@ -4,12 +4,16 @@ import os
 import torch
 import torch.nn as nn
 from flwr_datasets import FederatedDataset
-from flwr_datasets.partitioner import GroupedNaturalIdPartitioner, IidPartitioner
+from flwr_datasets.partitioner import (
+    DirichletPartitioner,
+    GroupedNaturalIdPartitioner,
+    IidPartitioner,
+)
 from torch.utils.data import DataLoader
 from torchvision import models, transforms
 from transformers import AutoTokenizer
 
-VISION_DATASETS = {"MNIST", "FEMNIST", "CIFAR-10"}
+VISION_DATASETS = {"MNIST", "FEMNIST", "CIFAR-10", "CIFAR-100"}
 TEXT_DATASETS = {"Sentiment140"}
 AUDIO_DATASETS = {"Ambient Acoustic Context"}
 LLM_DATASETS = {"Alpaca-GPT4"}
@@ -20,6 +24,7 @@ TOKEN_MODEL = "OpenLLaMA"
 
 DATASET_REGISTRY = {
     "CIFAR-10": {"hf_id": "uoft-cs/cifar10", "image_key": "img", "label_key": "label"},
+    "CIFAR-100": {"hf_id": "uoft-cs/cifar100", "image_key": "img", "label_key": "fine_label"},
     "MNIST": {"hf_id": "ylecun/mnist", "image_key": "image", "label_key": "label"},
     "FEMNIST": {"hf_id": "flwrlabs/femnist", "image_key": "image", "label_key": "character"},
     "Sentiment140": {"hf_id": "stanfordnlp/sentiment140", "label_key": "sentiment"},
@@ -62,6 +67,7 @@ def _infer_num_classes(dataset_name: str) -> int:
         "MNIST": 10,
         "FEMNIST": 62,
         "CIFAR-10": 10,
+        "CIFAR-100": 100,
         "Sentiment140": 2,
         "Ambient Acoustic Context": 35,
         "Alpaca-GPT4": 2,
@@ -214,14 +220,23 @@ def get_model(
     return model
 
 
-def _get_federated_dataset(dataset_name: str, num_partitions: int) -> FederatedDataset:
+def _make_partitioner(dataset_name: str, num_partitions: int):
     spec = DATASET_REGISTRY[dataset_name]
     if dataset_name in AUDIO_DATASETS:
-        partitioner = GroupedNaturalIdPartitioner(
-            partition_by="speaker_id", group_size=5
+        return GroupedNaturalIdPartitioner(partition_by="speaker_id", group_size=5)
+    if os.environ.get("PARTITIONER", "iid").strip().lower() == "dirichlet":
+        alpha = float(os.environ.get("DIRICHLET_ALPHA", "0.3") or 0.3)
+        return DirichletPartitioner(
+            num_partitions=num_partitions,
+            partition_by=spec["label_key"],
+            alpha=alpha,
         )
-    else:
-        partitioner = IidPartitioner(num_partitions=num_partitions)
+    return IidPartitioner(num_partitions=num_partitions)
+
+
+def _get_federated_dataset(dataset_name: str, num_partitions: int) -> FederatedDataset:
+    spec = DATASET_REGISTRY[dataset_name]
+    partitioner = _make_partitioner(dataset_name, num_partitions)
 
     return FederatedDataset(
         dataset=spec["hf_id"],
