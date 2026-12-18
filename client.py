@@ -1,3 +1,4 @@
+import copy
 import os
 import socket
 import torch
@@ -19,6 +20,7 @@ from llm_pipeline import (
 )
 from enerfl import ClientProfiler
 from feddyn_client import regularize_grads, updated_grad_state
+from moon import classifier_module, contrastive_loss, forward_with_features
 from sam import SAM
 from task import get_model, load_data, get_model_params, set_model_params
 
@@ -48,6 +50,30 @@ def _load_feddyn_state(context, model, device):
 def _store_feddyn_state(context, grad_state) -> None:
     arrays = [g.detach().cpu().numpy() for g in grad_state]
     context.state[_FEDDYN_STATE_KEY] = ArrayRecord(arrays)
+
+
+_MOON_PREV_KEY = "moon_prev_model"
+
+
+def _frozen_copy(model):
+    clone = copy.deepcopy(model)
+    clone.eval()
+    clone.requires_grad_(False)
+    return clone
+
+
+def _load_moon_prev(context, model):
+    if _MOON_PREV_KEY not in context.state:
+        return None
+    prev = copy.deepcopy(model)
+    set_model_params(prev, context.state[_MOON_PREV_KEY].to_numpy_ndarrays())
+    prev.eval()
+    prev.requires_grad_(False)
+    return prev
+
+
+def _store_moon_prev(context, model) -> None:
+    context.state[_MOON_PREV_KEY] = ArrayRecord(get_model_params(model))
 
 
 def _is_llm_run() -> bool:
@@ -184,6 +210,7 @@ def train(msg: Message, context: Context):
         criterion = nn.CrossEntropyLoss()
         use_sam = algo_name == "FedSAM"
         use_feddyn = algo_name == "FedDyn"
+        use_moon = algo_name == "MOON"
         if use_sam:
             rho = float(os.environ.get("SAM_RHO", "0.05") or 0.05)
             optimizer = SAM(
@@ -195,6 +222,19 @@ def train(msg: Message, context: Context):
         if use_feddyn:
             feddyn_alpha = float(os.environ.get("FEDDYN_ALPHA", "0.1") or 0.1)
             grad_state = _load_feddyn_state(context, model, device)
+        if use_moon:
+            moon_mu = float(os.environ.get("MOON_MU", "1.0") or 1.0)
+            moon_tau = float(os.environ.get("MOON_TAU", "0.5") or 0.5)
+            model_name = os.environ.get("MODEL_NAME", "EfficientNet-B0")
+            classifier = classifier_module(model, model_name)
+            global_model = _frozen_copy(model)
+            global_classifier = classifier_module(global_model, model_name)
+            prev_model = _load_moon_prev(context, model)
+            prev_classifier = (
+                classifier_module(prev_model, model_name)
+                if prev_model is not None
+                else None
+            )
         for batch in trainloader:
             inputs, labels = _extract_batch(batch, device)
             if use_sam:
@@ -203,6 +243,24 @@ def train(msg: Message, context: Context):
                 optimizer.first_step(zero_grad=True)
                 criterion(model(inputs), labels).backward()
                 optimizer.second_step(zero_grad=True)
+                continue
+            if use_moon:
+                optimizer.zero_grad()
+                logits, z = forward_with_features(model, classifier, inputs)
+                loss = criterion(logits, labels)
+                if prev_model is not None:
+                    with torch.no_grad():
+                        _, z_global = forward_with_features(
+                            global_model, global_classifier, inputs
+                        )
+                        _, z_prev = forward_with_features(
+                            prev_model, prev_classifier, inputs
+                        )
+                    loss = loss + moon_mu * contrastive_loss(
+                        z, z_global, z_prev, moon_tau
+                    )
+                loss.backward()
+                optimizer.step()
                 continue
             optimizer.zero_grad()
             outputs = model(inputs)
@@ -225,6 +283,8 @@ def train(msg: Message, context: Context):
                 grad_state, list(model.parameters()), global_params, feddyn_alpha
             )
             _store_feddyn_state(context, grad_state)
+        if use_moon:
+            _store_moon_prev(context, model)
 
     with cp.stage("model_serialization"):
         ndarrays = get_model_params(model)
