@@ -18,6 +18,7 @@ from llm_pipeline import (
     train_llm,
 )
 from enerfl import ClientProfiler
+from feddyn_client import regularize_grads, updated_grad_state
 from sam import SAM
 from task import get_model, load_data, get_model_params, set_model_params
 
@@ -33,6 +34,20 @@ def _make_phase_log():
 
 
 app = ClientApp()
+
+_FEDDYN_STATE_KEY = "feddyn_grad_state"
+
+
+def _load_feddyn_state(context, model, device):
+    if _FEDDYN_STATE_KEY in context.state:
+        arrays = context.state[_FEDDYN_STATE_KEY].to_numpy_ndarrays()
+        return [torch.from_numpy(a).to(device) for a in arrays]
+    return [torch.zeros_like(p) for p in model.parameters()]
+
+
+def _store_feddyn_state(context, grad_state) -> None:
+    arrays = [g.detach().cpu().numpy() for g in grad_state]
+    context.state[_FEDDYN_STATE_KEY] = ArrayRecord(arrays)
 
 
 def _is_llm_run() -> bool:
@@ -168,6 +183,7 @@ def train(msg: Message, context: Context):
         model.train()
         criterion = nn.CrossEntropyLoss()
         use_sam = algo_name == "FedSAM"
+        use_feddyn = algo_name == "FedDyn"
         if use_sam:
             rho = float(os.environ.get("SAM_RHO", "0.05") or 0.05)
             optimizer = SAM(
@@ -176,6 +192,9 @@ def train(msg: Message, context: Context):
         else:
             optimizer = torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.9)
         proximal_mu = msg.content["config"].get("proximal-mu", 0.0)
+        if use_feddyn:
+            feddyn_alpha = float(os.environ.get("FEDDYN_ALPHA", "0.1") or 0.1)
+            grad_state = _load_feddyn_state(context, model, device)
         for batch in trainloader:
             inputs, labels = _extract_batch(batch, device)
             if use_sam:
@@ -196,7 +215,16 @@ def train(msg: Message, context: Context):
                     proximal_term += (local_param - global_param).norm(2) ** 2
                 loss = loss + (proximal_mu / 2) * proximal_term
             loss.backward()
+            if use_feddyn:
+                regularize_grads(
+                    model.parameters(), global_params, grad_state, feddyn_alpha
+                )
             optimizer.step()
+        if use_feddyn:
+            grad_state = updated_grad_state(
+                grad_state, list(model.parameters()), global_params, feddyn_alpha
+            )
+            _store_feddyn_state(context, grad_state)
 
     with cp.stage("model_serialization"):
         ndarrays = get_model_params(model)

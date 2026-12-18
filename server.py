@@ -27,7 +27,7 @@ from llm_pipeline import (
     set_llm_state,
 )
 from enerfl import Profiler, profiled
-from strategies import FedExP
+from strategies import FedDyn, FedExP
 from task import get_model, get_model_params
 
 app = ServerApp()
@@ -89,6 +89,9 @@ def _build_strategy(algo_name: str, fraction_train: float, fraction_eval: float)
     if algo_name == "FedExP":
         epsilon = float(os.environ.get("FEDEXP_EPSILON", "1e-3") or 1e-3)
         return FedExP(**common, epsilon=epsilon)
+    if algo_name == "FedDyn":
+        alpha = float(os.environ.get("FEDDYN_ALPHA", "0.1") or 0.1)
+        return FedDyn(**common, alpha=alpha, num_devices=n)
     if algo_name == "FedMedian":
         return FedMedian(**common)
     if algo_name == "FedTrimmedAvg":

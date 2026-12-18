@@ -1,3 +1,4 @@
+from .feddyn import FedDyn
 from .fedexp import FedExP
 
-__all__ = ["FedExP"]
+__all__ = ["FedDyn", "FedExP"]
