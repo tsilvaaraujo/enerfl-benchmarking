@@ -18,6 +18,7 @@ from llm_pipeline import (
     train_llm,
 )
 from enerfl import ClientProfiler
+from sam import SAM
 from task import get_model, load_data, get_model_params, set_model_params
 
 
@@ -166,10 +167,24 @@ def train(msg: Message, context: Context):
     with cp.stage("local_training"):
         model.train()
         criterion = nn.CrossEntropyLoss()
-        optimizer = torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.9)
+        use_sam = algo_name == "FedSAM"
+        if use_sam:
+            rho = float(os.environ.get("SAM_RHO", "0.05") or 0.05)
+            optimizer = SAM(
+                model.parameters(), torch.optim.SGD, rho=rho, lr=0.01, momentum=0.9
+            )
+        else:
+            optimizer = torch.optim.SGD(model.parameters(), lr=0.01, momentum=0.9)
         proximal_mu = msg.content["config"].get("proximal-mu", 0.0)
         for batch in trainloader:
             inputs, labels = _extract_batch(batch, device)
+            if use_sam:
+                optimizer.zero_grad()
+                criterion(model(inputs), labels).backward()
+                optimizer.first_step(zero_grad=True)
+                criterion(model(inputs), labels).backward()
+                optimizer.second_step(zero_grad=True)
+                continue
             optimizer.zero_grad()
             outputs = model(inputs)
             loss = criterion(outputs, labels)
