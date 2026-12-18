@@ -23,6 +23,7 @@ from feddyn_client import regularize_grads, updated_grad_state
 from moon import classifier_module, contrastive_loss, forward_with_features
 from sam import SAM
 from scaffold import apply_control_correction, updated_client_control
+from topk import flatten, sparsify
 from task import get_model, load_data, get_model_params, set_model_params
 
 
@@ -90,6 +91,20 @@ def _load_scaffold_control(context, model, device):
 def _store_scaffold_control(context, client_control) -> None:
     arrays = [c.detach().cpu().numpy() for c in client_control]
     context.state[_SCAFFOLD_CONTROL_KEY] = ArrayRecord(arrays)
+
+
+_TOPK_RESIDUAL_KEY = "topk_residual"
+
+
+def _load_topk_residual(context, dim, device):
+    if _TOPK_RESIDUAL_KEY in context.state:
+        array = context.state[_TOPK_RESIDUAL_KEY].to_numpy_ndarrays()[0]
+        return torch.from_numpy(array).to(device)
+    return torch.zeros(dim, device=device)
+
+
+def _store_topk_residual(context, residual) -> None:
+    context.state[_TOPK_RESIDUAL_KEY] = ArrayRecord([residual.detach().cpu().numpy()])
 
 
 def _is_llm_run() -> bool:
@@ -228,6 +243,7 @@ def train(msg: Message, context: Context):
         use_feddyn = algo_name == "FedDyn"
         use_moon = algo_name == "MOON"
         use_scaffold = algo_name == "SCAFFOLD"
+        use_topk = algo_name == "TopK"
         if use_sam:
             rho = float(os.environ.get("SAM_RHO", "0.05") or 0.05)
             optimizer = SAM(
@@ -261,6 +277,12 @@ def train(msg: Message, context: Context):
             client_control = _load_scaffold_control(context, model, device)
             global_state = [t.detach().clone() for t in model.state_dict().values()]
             scaffold_steps = 0
+        if use_topk:
+            topk_fraction = float(os.environ.get("TOPK_FRACTION", "0.1") or 0.1)
+            topk_global_flat = flatten(list(model.state_dict().values()))
+            topk_residual = _load_topk_residual(
+                context, topk_global_flat.numel(), device
+            )
         for batch in trainloader:
             inputs, labels = _extract_batch(batch, device)
             if use_sam:
@@ -327,8 +349,18 @@ def train(msg: Message, context: Context):
             _store_scaffold_control(context, client_control)
 
     with cp.stage("model_serialization"):
-        ndarrays = get_model_params(model)
-        model_record = ArrayRecord(ndarrays)
+        if use_topk:
+            local_flat = flatten(list(model.state_dict().values()))
+            indices, values, topk_residual = sparsify(
+                local_flat - topk_global_flat, topk_residual, topk_fraction
+            )
+            _store_topk_residual(context, topk_residual)
+            payload = {
+                "topk_indices": ArrayRecord([indices.cpu().numpy()]),
+                "topk_values": ArrayRecord([values.cpu().numpy()]),
+            }
+        else:
+            payload = {"arrays": ArrayRecord(get_model_params(model))}
 
     metrics = {
         "num-examples": len(trainloader.dataset),
@@ -337,7 +369,7 @@ def train(msg: Message, context: Context):
         metrics["scaffold-steps"] = float(scaffold_steps)
     metrics.update(cp.to_metric_record())
     metric_record = MetricRecord(metrics)
-    content = RecordDict({"arrays": model_record, "metrics": metric_record})
+    content = RecordDict({**payload, "metrics": metric_record})
 
     if show_profiler_summary:
         cp.summary()
