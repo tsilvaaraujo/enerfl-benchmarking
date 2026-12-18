@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 
-from strategies import _fedexp_step
+from strategies.fedexp import _fedexp_step
 
 
 def test_fedexp_extrapolates_beyond_the_uniform_mean():
