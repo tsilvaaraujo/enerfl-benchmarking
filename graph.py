@@ -3,13 +3,25 @@ import torch.nn as nn
 from ogb.graphproppred import PygGraphPropPredDataset
 from ogb.graphproppred.mol_encoder import AtomEncoder
 from torch_geometric.loader import DataLoader
-from torch_geometric.nn import GINConv, global_add_pool
+from torch_geometric.nn import GINConv, GINEConv, global_add_pool
 
 
 class GIN(nn.Module):
-    def __init__(self, hidden_dim: int = 300, num_classes: int = 2, num_layers: int = 5):
+    def __init__(
+        self,
+        hidden_dim: int = 300,
+        num_classes: int = 2,
+        num_layers: int = 5,
+        node_encoder: str = "atom",
+        edge_dim: int | None = None,
+    ):
         super().__init__()
-        self.atom_encoder = AtomEncoder(hidden_dim)
+        self.node_encoder_kind = node_encoder
+        if node_encoder == "atom":
+            self.node_encoder = AtomEncoder(hidden_dim)
+        else:
+            self.node_encoder = nn.Embedding(1, hidden_dim)
+        self.edge_dim = edge_dim
         self.convs = nn.ModuleList()
         self.norms = nn.ModuleList()
         for _ in range(num_layers):
@@ -18,14 +30,23 @@ class GIN(nn.Module):
                 nn.ReLU(),
                 nn.Linear(hidden_dim, hidden_dim),
             )
-            self.convs.append(GINConv(mlp, train_eps=True))
+            if edge_dim is not None:
+                self.convs.append(GINEConv(mlp, train_eps=True, edge_dim=edge_dim))
+            else:
+                self.convs.append(GINConv(mlp, train_eps=True))
             self.norms.append(nn.BatchNorm1d(hidden_dim))
         self.lin = nn.Linear(hidden_dim, num_classes)
 
     def forward(self, data):
-        x = self.atom_encoder(data.x)
+        x = self.node_encoder(data.x)
+        edge_attr = None
+        if self.edge_dim is not None and getattr(data, "edge_attr", None) is not None:
+            edge_attr = data.edge_attr.float()
         for conv, norm in zip(self.convs, self.norms):
-            x = torch.relu(norm(conv(x, data.edge_index)))
+            if self.edge_dim is not None:
+                x = torch.relu(norm(conv(x, data.edge_index, edge_attr)))
+            else:
+                x = torch.relu(norm(conv(x, data.edge_index)))
         x = global_add_pool(x, data.batch)
         return self.lin(x)
 
@@ -36,8 +57,14 @@ def partition_indices(num_graphs, num_partitions, partition_id, seed=42):
     return permutation[partition_id::num_partitions]
 
 
+def _add_node_zeros(data):
+    data.x = torch.zeros(data.num_nodes, dtype=torch.long)
+    return data
+
+
 def load_graph_data(partition_id, num_partitions, batch_size, root, dataset_name):
-    dataset = PygGraphPropPredDataset(name=dataset_name, root=root)
+    transform = _add_node_zeros if dataset_name == "ogbg-ppa" else None
+    dataset = PygGraphPropPredDataset(name=dataset_name, root=root, transform=transform)
     indices = partition_indices(len(dataset), num_partitions, partition_id)
     subset = dataset[torch.tensor(indices, dtype=torch.long)]
     split = int(0.8 * len(subset))
