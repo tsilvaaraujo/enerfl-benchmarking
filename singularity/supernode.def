@@ -13,7 +13,6 @@ From: python:3.11-slim
         "flwr[simulation]>=1.46.0,<1.47.0" \
         flwr-datasets \
         omegaconf \
-        codecarbon \
         transformers \
         peft \
         trl \

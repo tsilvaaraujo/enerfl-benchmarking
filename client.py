@@ -20,8 +20,6 @@ from llm_pipeline import (
 from enerfl import ClientProfiler
 from task import get_model, load_data, get_model_params, set_model_params
 
-COUNTRY_ISO_CODE = os.environ.get("CODECARBON_COUNTRY_ISO_CODE", "USA")
-
 
 def _make_phase_log():
     try:
@@ -34,17 +32,6 @@ def _make_phase_log():
 
 
 app = ClientApp()
-
-
-def _eager_carbon_init() -> None:
-    if os.environ.get("PROFILER_MODE", "on").lower() in ("off", "false", "0"):
-        return
-    from enerfl.carbon import get_global_tracker
-
-    get_global_tracker(country_iso_code=COUNTRY_ISO_CODE)
-
-
-_eager_carbon_init()
 
 
 def _is_llm_run() -> bool:
@@ -93,10 +80,8 @@ def train(msg: Message, context: Context):
     if _is_llm_run():
         os.environ.setdefault("TOKENIZERS_PARALLELISM", "true")
         cp = ClientProfiler(
-            enable_carbon=True,
             algorithm_name=algo_name,
             enabled=profiler_enabled,
-            country_iso_code=COUNTRY_ISO_CODE,
             phase_log=_make_phase_log(),
         )
 
@@ -156,10 +141,8 @@ def train(msg: Message, context: Context):
         return Message(content=content, reply_to=msg)
 
     cp = ClientProfiler(
-        enable_carbon=True,
         algorithm_name=algo_name,
         enabled=profiler_enabled,
-        country_iso_code=COUNTRY_ISO_CODE,
         phase_log=_make_phase_log(),
     )
 
@@ -225,10 +208,8 @@ def evaluate(msg: Message, context: Context):
     if _is_llm_run():
         os.environ.setdefault("TOKENIZERS_PARALLELISM", "true")
         cp = ClientProfiler(
-            enable_carbon=True,
             algorithm_name=algo_name,
             enabled=profiler_enabled,
-            country_iso_code=COUNTRY_ISO_CODE,
             phase_log=_make_phase_log(),
         )
 
@@ -272,10 +253,8 @@ def evaluate(msg: Message, context: Context):
         return Message(content=content, reply_to=msg)
 
     cp = ClientProfiler(
-        enable_carbon=True,
         algorithm_name=algo_name,
         enabled=profiler_enabled,
-        country_iso_code=COUNTRY_ISO_CODE,
         phase_log=_make_phase_log(),
     )
 

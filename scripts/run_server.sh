@@ -56,7 +56,6 @@ set +e
     --env "NUM_CLIENTS=${CLIENTS_TAG}" \
     --env "EXEC_ID=${EXEC_TAG}" \
     --env "PROFILER_MODE=${PROFILER_MODE}" \
-    --env "CODECARBON_COUNTRY_ISO_CODE=${CODECARBON_COUNTRY_ISO_CODE:-USA}" \
     "${PROJECT_DIR}/${SUPERLINK_SIF}"
 rc=$?
 set -e
