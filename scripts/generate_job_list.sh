@@ -9,8 +9,8 @@ JOB_FILE="${SCRIPT_DIR}/job_list.txt"
 : > "${JOB_FILE}"
 
 for c in ${CLIENTS_COUNT}; do
-    if (( c % 2 != 0 )); then
-        echo "ERROR: CLIENTS_COUNT must contain only even numbers (got ${c})." >&2
+    if (( c < 1 )); then
+        echo "ERROR: CLIENTS_COUNT must contain only positive integers (got ${c})." >&2
         exit 1
     fi
 done
