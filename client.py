@@ -113,6 +113,9 @@ def _is_llm_run() -> bool:
 
 
 def _extract_batch(batch, device):
+    if hasattr(batch, "edge_index"):
+        batch = batch.to(device)
+        return batch, batch.y.view(-1).long()
     if isinstance(batch, (list, tuple)):
         inputs, labels = batch
     elif isinstance(batch, dict):

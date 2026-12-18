@@ -13,6 +13,8 @@ def classifier_module(model, model_name):
         return model.heads.head
     if model_name == "LSTM":
         return model.fc
+    if model_name == "GIN":
+        return model.lin
     return model.fc2
 
 
