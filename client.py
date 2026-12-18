@@ -24,7 +24,7 @@ from moon import classifier_module, contrastive_loss, forward_with_features
 from sam import SAM
 from scaffold import apply_control_correction, updated_client_control
 from topk import flatten, sparsify
-from task import get_model, load_data, get_model_params, set_model_params
+from task import GRAPH_MODELS, get_model, load_data, get_model_params, set_model_params
 
 
 def _make_phase_log():
@@ -110,6 +110,37 @@ def _store_topk_residual(context, residual) -> None:
 def _is_llm_run() -> bool:
     model_name = os.environ.get("MODEL_NAME", "").strip()
     return model_name == "OpenLLaMA"
+
+
+def _is_graph_run() -> bool:
+    return os.environ.get("MODEL_NAME", "").strip() in GRAPH_MODELS
+
+
+def _resolve_gpu_count(device) -> int:
+    if device.type != "cuda":
+        return 1
+    available = torch.cuda.device_count()
+    want = os.environ.get("CLIENT_GPUS", "1").strip().lower()
+    if want in ("all", "max"):
+        return available
+    try:
+        requested = int(want)
+    except ValueError:
+        return 1
+    if requested <= 0:
+        return 1
+    return min(requested, available)
+
+
+def _forward_model(model, device, parallelizable: bool):
+    if not parallelizable:
+        return model
+    count = _resolve_gpu_count(device)
+    if device.type == "cuda" and count > 1:
+        wrapped = nn.DataParallel(model, device_ids=list(range(count)))
+        print(f"[device] data-parallel across {count} gpus", flush=True)
+        return wrapped
+    return model
 
 
 def _extract_batch(batch, device):
@@ -247,6 +278,9 @@ def train(msg: Message, context: Context):
         use_moon = algo_name == "MOON"
         use_scaffold = algo_name == "SCAFFOLD"
         use_topk = algo_name == "TopK"
+        forward_model = _forward_model(
+            model, device, parallelizable=not _is_graph_run() and not use_moon
+        )
         if use_sam:
             rho = float(os.environ.get("SAM_RHO", "0.05") or 0.05)
             optimizer = SAM(
@@ -290,9 +324,9 @@ def train(msg: Message, context: Context):
             inputs, labels = _extract_batch(batch, device)
             if use_sam:
                 optimizer.zero_grad()
-                criterion(model(inputs), labels).backward()
+                criterion(forward_model(inputs), labels).backward()
                 optimizer.first_step(zero_grad=True)
-                criterion(model(inputs), labels).backward()
+                criterion(forward_model(inputs), labels).backward()
                 optimizer.second_step(zero_grad=True)
                 continue
             if use_moon:
@@ -315,14 +349,14 @@ def train(msg: Message, context: Context):
                 continue
             if use_scaffold:
                 optimizer.zero_grad()
-                loss = criterion(model(inputs), labels)
+                loss = criterion(forward_model(inputs), labels)
                 loss.backward()
                 apply_control_correction(model, control, client_control)
                 optimizer.step()
                 scaffold_steps += 1
                 continue
             optimizer.zero_grad()
-            outputs = model(inputs)
+            outputs = forward_model(inputs)
             loss = criterion(outputs, labels)
             if proximal_mu > 0:
                 proximal_term = 0.0

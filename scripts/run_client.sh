@@ -62,6 +62,7 @@ for i in $(seq 0 $((CLIENTS_PER_NODE - 1))); do
         --env  "MODEL_NAME=${MODEL_NAME:-unknown}" \
         --env  "DATASET=${DATASET:-unknown}" \
         --env  "PROFILER_MODE=${PROFILER_MODE:-on}" \
+        --env  "CLIENT_GPUS=${CLIENT_GPUS:-1}" \
         "${SIF}" \
         flower-supernode \
             --insecure \
