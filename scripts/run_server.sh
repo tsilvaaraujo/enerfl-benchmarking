@@ -50,6 +50,7 @@ set +e
     ${HF_ARGS[@]+"${HF_ARGS[@]}"} \
     --env "SUPERLINK_IP=${SUPERLINK_IP}" \
     --env "PROFILE_CSV=${PROFILE_CSV_CONTAINER}" \
+    --env "ENERGY_EVENTS_DIR=/results/energy" \
     --env "ALGO=${ALGO_TAG}" \
     --env "MODEL_NAME=${MODEL_TAG}" \
     --env "DATASET=${DATASET_TAG}" \
