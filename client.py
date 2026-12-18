@@ -22,6 +22,7 @@ from enerfl import ClientProfiler
 from feddyn_client import regularize_grads, updated_grad_state
 from moon import classifier_module, contrastive_loss, forward_with_features
 from sam import SAM
+from scaffold import apply_control_correction, updated_client_control
 from task import get_model, load_data, get_model_params, set_model_params
 
 
@@ -74,6 +75,21 @@ def _load_moon_prev(context, model):
 
 def _store_moon_prev(context, model) -> None:
     context.state[_MOON_PREV_KEY] = ArrayRecord(get_model_params(model))
+
+
+_SCAFFOLD_CONTROL_KEY = "scaffold_control"
+
+
+def _load_scaffold_control(context, model, device):
+    if _SCAFFOLD_CONTROL_KEY in context.state:
+        arrays = context.state[_SCAFFOLD_CONTROL_KEY].to_numpy_ndarrays()
+        return [torch.from_numpy(a).to(device) for a in arrays]
+    return [torch.zeros_like(t) for t in model.state_dict().values()]
+
+
+def _store_scaffold_control(context, client_control) -> None:
+    arrays = [c.detach().cpu().numpy() for c in client_control]
+    context.state[_SCAFFOLD_CONTROL_KEY] = ArrayRecord(arrays)
 
 
 def _is_llm_run() -> bool:
@@ -211,6 +227,7 @@ def train(msg: Message, context: Context):
         use_sam = algo_name == "FedSAM"
         use_feddyn = algo_name == "FedDyn"
         use_moon = algo_name == "MOON"
+        use_scaffold = algo_name == "SCAFFOLD"
         if use_sam:
             rho = float(os.environ.get("SAM_RHO", "0.05") or 0.05)
             optimizer = SAM(
@@ -235,6 +252,15 @@ def train(msg: Message, context: Context):
                 if prev_model is not None
                 else None
             )
+        if use_scaffold:
+            scaffold_lr = 0.01
+            control = [
+                torch.from_numpy(a).to(device)
+                for a in msg.content["control"].to_numpy_ndarrays()
+            ]
+            client_control = _load_scaffold_control(context, model, device)
+            global_state = [t.detach().clone() for t in model.state_dict().values()]
+            scaffold_steps = 0
         for batch in trainloader:
             inputs, labels = _extract_batch(batch, device)
             if use_sam:
@@ -262,6 +288,14 @@ def train(msg: Message, context: Context):
                 loss.backward()
                 optimizer.step()
                 continue
+            if use_scaffold:
+                optimizer.zero_grad()
+                loss = criterion(model(inputs), labels)
+                loss.backward()
+                apply_control_correction(model, control, client_control)
+                optimizer.step()
+                scaffold_steps += 1
+                continue
             optimizer.zero_grad()
             outputs = model(inputs)
             loss = criterion(outputs, labels)
@@ -285,6 +319,12 @@ def train(msg: Message, context: Context):
             _store_feddyn_state(context, grad_state)
         if use_moon:
             _store_moon_prev(context, model)
+        if use_scaffold:
+            local_state = list(model.state_dict().values())
+            client_control = updated_client_control(
+                client_control, control, global_state, local_state, scaffold_steps, scaffold_lr
+            )
+            _store_scaffold_control(context, client_control)
 
     with cp.stage("model_serialization"):
         ndarrays = get_model_params(model)
@@ -293,6 +333,8 @@ def train(msg: Message, context: Context):
     metrics = {
         "num-examples": len(trainloader.dataset),
     }
+    if use_scaffold:
+        metrics["scaffold-steps"] = float(scaffold_steps)
     metrics.update(cp.to_metric_record())
     metric_record = MetricRecord(metrics)
     content = RecordDict({"arrays": model_record, "metrics": metric_record})
