@@ -54,7 +54,17 @@ def formatting_prompts_func(example: dict[str, Any]) -> str:
     )
 
 
+def relax_protobuf_runtime_check():
+    """Disable protobuf's gencode/runtime guard so the stable SentencePiece proto loads."""
+    try:
+        from google.protobuf import runtime_version
+    except ImportError:
+        return
+    runtime_version.ValidateProtobufRuntimeVersion = lambda *args, **kwargs: None
+
+
 def get_tokenizer_and_data_collator(model_name: str):
+    relax_protobuf_runtime_check()
     tokenizer = AutoTokenizer.from_pretrained(
         model_name, use_fast=False, legacy=True, padding_side="right"
     )
