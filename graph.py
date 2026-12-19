@@ -2,7 +2,7 @@ import torch
 import torch.nn as nn
 from ogb.graphproppred import PygGraphPropPredDataset
 from ogb.graphproppred.mol_encoder import AtomEncoder
-from torch_geometric.loader import DataLoader
+from torch_geometric.loader import DataListLoader, DataLoader
 from torch_geometric.nn import GINConv, GINEConv, global_add_pool
 
 
@@ -62,7 +62,9 @@ def _add_node_zeros(data):
     return data
 
 
-def load_graph_data(partition_id, num_partitions, batch_size, root, dataset_name):
+def load_graph_data(
+    partition_id, num_partitions, batch_size, root, dataset_name, use_data_list=False
+):
     transform = _add_node_zeros if dataset_name == "ogbg-ppa" else None
     dataset = PygGraphPropPredDataset(name=dataset_name, root=root, transform=transform)
     indices = partition_indices(len(dataset), num_partitions, partition_id)
@@ -70,6 +72,7 @@ def load_graph_data(partition_id, num_partitions, batch_size, root, dataset_name
     split = int(0.8 * len(subset))
     train = subset[:split]
     test = subset[split:]
-    train_loader = DataLoader(train, batch_size=batch_size, shuffle=True)
-    test_loader = DataLoader(test, batch_size=batch_size)
+    loader_cls = DataListLoader if use_data_list else DataLoader
+    train_loader = loader_cls(train, batch_size=batch_size, shuffle=True)
+    test_loader = loader_cls(test, batch_size=batch_size)
     return train_loader, test_loader

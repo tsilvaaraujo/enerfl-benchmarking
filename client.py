@@ -132,18 +132,27 @@ def _resolve_gpu_count(device) -> int:
     return min(requested, available)
 
 
-def _forward_model(model, device, parallelizable: bool):
+def _forward_model(model, device, parallelizable: bool, is_graph: bool = False):
     if not parallelizable:
         return model
     count = _resolve_gpu_count(device)
     if device.type == "cuda" and count > 1:
-        wrapped = nn.DataParallel(model, device_ids=list(range(count)))
+        device_ids = list(range(count))
+        if is_graph:
+            from torch_geometric.nn import DataParallel as GeoDataParallel
+
+            wrapped = GeoDataParallel(model, device_ids=device_ids)
+        else:
+            wrapped = nn.DataParallel(model, device_ids=device_ids)
         print(f"[device] data-parallel across {count} gpus", flush=True)
         return wrapped
     return model
 
 
-def _extract_batch(batch, device):
+def _extract_batch(batch, device, graph_parallel=False):
+    if graph_parallel and isinstance(batch, list):
+        labels = torch.cat([d.y for d in batch]).view(-1).long().to(device)
+        return batch, labels
     if hasattr(batch, "edge_index"):
         batch = batch.to(device)
         return batch, batch.y.view(-1).long()
@@ -265,10 +274,20 @@ def train(msg: Message, context: Context):
 
     global_params = [p.detach().clone() for p in model.parameters()]
 
+    graph_run = _is_graph_run()
+    graph_parallel = (
+        graph_run
+        and algo_name != "MOON"
+        and device.type == "cuda"
+        and _resolve_gpu_count(device) > 1
+    )
+
     with cp.stage("data_loading"):
         partition_id = context.node_config.get("partition-id", 0)
         num_partitions = context.node_config.get("num-partitions", 1)
-        trainloader, _ = load_data(partition_id, num_partitions)
+        trainloader, _ = load_data(
+            partition_id, num_partitions, use_data_list=graph_parallel
+        )
 
     with cp.stage("local_training"):
         model.train()
@@ -279,7 +298,10 @@ def train(msg: Message, context: Context):
         use_scaffold = algo_name == "SCAFFOLD"
         use_topk = algo_name == "TopK"
         forward_model = _forward_model(
-            model, device, parallelizable=not _is_graph_run() and not use_moon
+            model,
+            device,
+            parallelizable=graph_parallel if graph_run else not use_moon,
+            is_graph=graph_run,
         )
         if use_sam:
             rho = float(os.environ.get("SAM_RHO", "0.05") or 0.05)
@@ -321,7 +343,7 @@ def train(msg: Message, context: Context):
                 context, topk_global_flat.numel(), device
             )
         for batch in trainloader:
-            inputs, labels = _extract_batch(batch, device)
+            inputs, labels = _extract_batch(batch, device, graph_parallel)
             if use_sam:
                 optimizer.zero_grad()
                 criterion(forward_model(inputs), labels).backward()
