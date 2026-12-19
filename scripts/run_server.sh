@@ -26,6 +26,7 @@ case "${PROFILER_MODE}" in
 esac
 CSV_NAME="metrics_${DATASET_TAG}_${ALGO_TAG}_${MODEL_TAG}_c${CLIENTS_TAG}_r${EXEC_TAG}_${PROF_TAG}_${JOB_ID:-local}.csv"
 CSV_NAME="${CSV_NAME// /_}"
+CSV_NAME="${CSV_NAME//\//-}"
 PROFILE_CSV_HOST="${RESULTS_DIR}/${CSV_NAME}"
 PROFILE_CSV_CONTAINER="/results/${CSV_NAME}"
 echo "[server] $(hostname) ip=${SUPERLINK_IP} csv=${PROFILE_CSV_HOST} mode=${PROFILER_MODE}"
