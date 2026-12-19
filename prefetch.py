@@ -38,7 +38,7 @@ def prefetch_graph(name, root):
 def prefetch_llm_model(model_id):
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
-    AutoTokenizer.from_pretrained(model_id, use_fast=False)
+    AutoTokenizer.from_pretrained(model_id, use_fast=False, legacy=True)
     AutoModelForCausalLM.from_pretrained(model_id)
 
 
