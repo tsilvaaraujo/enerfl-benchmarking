@@ -1,7 +1,6 @@
 import copy
 import os
 import socket
-import types
 import torch
 import torch.nn as nn
 from flwr.clientapp import ClientApp
@@ -37,6 +36,17 @@ def _make_phase_log():
     out_dir = os.environ.get("ENERGY_EVENTS_DIR", "/results/energy")
     host = socket.gethostname().split(".")[0]
     return PhaseLogWriter.for_host(out_dir, host=host)
+
+
+def _phase_log_target():
+    out_dir = os.environ.get("ENERGY_EVENTS_DIR", "/results/energy")
+    host = socket.gethostname().split(".")[0]
+    return out_dir, host
+
+
+def _parallel_degree(forward_model) -> int:
+    ids = getattr(forward_model, "device_ids", None)
+    return len(ids) if ids else 1
 
 
 app = ClientApp()
@@ -212,43 +222,44 @@ def train(msg: Message, context: Context):
             trainset, _ = load_llm_data(partition_id, num_partitions, cfg.dataset.name)
             tokenizer, formatting_func = get_tokenizer_and_data_collator(cfg.model.name)
 
-        with cp.stage("model_creation"):
-            model = get_llm_model(cfg.model)
+        new_lr = cosine_annealing(
+            msg.content["config"]["server-round"],
+            num_rounds,
+            cfg.train.learning_rate_max,
+            cfg.train.learning_rate_min,
+        )
+        save_path = msg.content["config"].get("save_path", "")
+        llm_gpus = (
+            _resolve_gpu_count(torch.device("cuda"))
+            if torch.cuda.is_available()
+            else 1
+        )
 
-        with cp.stage("model_deserialization"):
-            set_llm_state(model, msg.content["arrays"].to_torch_state_dict())
+        if llm_gpus > 1:
+            print(f"[device] llm ddp across {llm_gpus} gpus", flush=True)
+            init_state = msg.content["arrays"].to_torch_state_dict()
+            payload = train_llm_distributed(
+                cfg,
+                init_state,
+                trainset,
+                cfg.train.seq_length,
+                new_lr,
+                save_path,
+                llm_gpus,
+                _phase_log_target() if profiler_enabled else None,
+            )
+            train_loss = payload["train_loss"]
+            phase_times = payload["phase_times"]
+            with cp.stage("model_serialization"):
+                model_record = ArrayRecord(payload["state"])
+        else:
+            with cp.stage("model_creation"):
+                model = get_llm_model(cfg.model)
 
-        with cp.stage("local_training"):
-            new_lr = cosine_annealing(
-                msg.content["config"]["server-round"],
-                num_rounds,
-                cfg.train.learning_rate_max,
-                cfg.train.learning_rate_min,
-            )
-            save_path = msg.content["config"].get("save_path", "")
-            llm_gpus = (
-                _resolve_gpu_count(torch.device("cuda"))
-                if torch.cuda.is_available()
-                else 1
-            )
-            if llm_gpus > 1:
-                init_state = {
-                    k: v.detach().cpu()
-                    for k, v in get_peft_model_state_dict(model).items()
-                }
-                print(f"[device] llm ddp across {llm_gpus} gpus", flush=True)
-                payload = train_llm_distributed(
-                    cfg,
-                    init_state,
-                    trainset,
-                    cfg.train.seq_length,
-                    new_lr,
-                    save_path,
-                    llm_gpus,
-                )
-                set_llm_state(model, payload["state"])
-                results = types.SimpleNamespace(training_loss=payload["train_loss"])
-            else:
+            with cp.stage("model_deserialization"):
+                set_llm_state(model, msg.content["arrays"].to_torch_state_dict())
+
+            with cp.stage("local_training"):
                 training_args = build_training_arguments(cfg, save_path)
                 training_args.learning_rate = new_lr
                 results = train_llm(
@@ -259,19 +270,23 @@ def train(msg: Message, context: Context):
                     trainset=trainset,
                     seq_length=cfg.train.seq_length,
                 )
+            train_loss = getattr(results, "training_loss", 0.0)
+            phase_times = {}
 
-        with cp.stage("model_serialization"):
-            peft_state = {
-                k: v.detach().cpu().to(torch.float32)
-                for k, v in get_peft_model_state_dict(model).items()
-            }
-            model_record = ArrayRecord(peft_state)
+            with cp.stage("model_serialization"):
+                peft_state = {
+                    k: v.detach().cpu().to(torch.float32)
+                    for k, v in get_peft_model_state_dict(model).items()
+                }
+                model_record = ArrayRecord(peft_state)
 
         metrics = {
             "num-examples": len(trainset),
-            "train_loss": getattr(results, "training_loss", 0.0),
+            "train_loss": train_loss,
+            "client-gpus": float(llm_gpus),
         }
         metrics.update(cp.to_metric_record())
+        metrics.update(phase_times)
         metric_record = MetricRecord(metrics)
         content = RecordDict({"arrays": model_record, "metrics": metric_record})
 
@@ -447,6 +462,7 @@ def train(msg: Message, context: Context):
 
     metrics = {
         "num-examples": len(trainloader.dataset),
+        "client-gpus": float(_parallel_degree(forward_model)),
     }
     if use_scaffold:
         metrics["scaffold-steps"] = float(scaffold_steps)
