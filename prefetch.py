@@ -32,12 +32,18 @@ def prefetch_hf(hf_id, subset=None):
 def prefetch_graph(name, root):
     from ogb.graphproppred import PygGraphPropPredDataset
 
+    from graph import register_pyg_safe_globals
+
+    register_pyg_safe_globals()
     PygGraphPropPredDataset(name=name, root=root)
 
 
 def prefetch_llm_model(model_id):
     from transformers import AutoModelForCausalLM, AutoTokenizer
 
+    from llm_pipeline import relax_protobuf_runtime_check
+
+    relax_protobuf_runtime_check()
     AutoTokenizer.from_pretrained(model_id, use_fast=False, legacy=True)
     AutoModelForCausalLM.from_pretrained(model_id)
 

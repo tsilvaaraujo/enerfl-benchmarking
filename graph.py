@@ -6,6 +6,17 @@ from torch_geometric.loader import DataListLoader, DataLoader
 from torch_geometric.nn import GINConv, GINEConv, global_add_pool
 
 
+def register_pyg_safe_globals():
+    """Allowlist PyG storage classes for torch.load under PyTorch 2.6 weights_only."""
+    try:
+        from torch.serialization import add_safe_globals
+        from torch_geometric.data.data import DataEdgeAttr, DataTensorAttr
+        from torch_geometric.data.storage import GlobalStorage
+    except (ImportError, AttributeError):
+        return
+    add_safe_globals([DataEdgeAttr, DataTensorAttr, GlobalStorage])
+
+
 class GIN(nn.Module):
     def __init__(
         self,
@@ -65,6 +76,7 @@ def _add_node_zeros(data):
 def load_graph_data(
     partition_id, num_partitions, batch_size, root, dataset_name, use_data_list=False
 ):
+    register_pyg_safe_globals()
     transform = _add_node_zeros if dataset_name == "ogbg-ppa" else None
     dataset = PygGraphPropPredDataset(name=dataset_name, root=root, transform=transform)
     indices = partition_indices(len(dataset), num_partitions, partition_id)
