@@ -171,9 +171,24 @@ def train_llm(
     return trainer.train()
 
 
+def _build_phase_log(phase_log_target):
+    if phase_log_target is None:
+        return None
+    try:
+        from enerfl.energy import PhaseLogWriter
+
+        out_dir, host = phase_log_target
+        return PhaseLogWriter.for_host(out_dir, host=host)
+    except Exception:
+        return None
+
+
 def _distributed_train_worker(
-    rank, world_size, cfg, init_state, trainset, seq_length, new_lr, save_path, result_path
+    rank, world_size, cfg, init_state, trainset, seq_length, new_lr,
+    save_path, phase_log_target, result_path
 ):
+    import time
+
     os.environ["RANK"] = str(rank)
     os.environ["LOCAL_RANK"] = str(rank)
     os.environ["WORLD_SIZE"] = str(world_size)
@@ -185,18 +200,35 @@ def _distributed_train_worker(
     else:
         device_index = None
 
+    phase_log = _build_phase_log(phase_log_target) if rank == 0 else None
+
+    def mark(phase):
+        if phase_log is not None:
+            phase_log.mark(phase)
+
+    phase_times = {}
+
+    mark("model_creation")
+    started = time.perf_counter()
     model = get_llm_model(cfg.model, device_index=device_index)
+    phase_times["model_creation_time"] = time.perf_counter() - started
+
+    mark("model_deserialization")
+    started = time.perf_counter()
     set_peft_model_state_dict(model, init_state)
     tokenizer, formatting_func = get_tokenizer_and_data_collator(cfg.model.name)
-
     training_args = build_training_arguments(cfg, save_path)
     training_args.learning_rate = new_lr
     training_args.ddp_find_unused_parameters = False
     training_args.gradient_checkpointing_kwargs = {"use_reentrant": False}
+    phase_times["model_deserialization_time"] = time.perf_counter() - started
 
+    mark("local_training")
+    started = time.perf_counter()
     results = train_llm(
         model, tokenizer, formatting_func, training_args, trainset, seq_length
     )
+    phase_times["local_training_time"] = time.perf_counter() - started
 
     if rank == 0:
         state = {
@@ -204,13 +236,18 @@ def _distributed_train_worker(
             for k, v in get_peft_model_state_dict(model).items()
         }
         torch.save(
-            {"state": state, "train_loss": getattr(results, "training_loss", 0.0)},
+            {
+                "state": state,
+                "train_loss": getattr(results, "training_loss", 0.0),
+                "phase_times": phase_times,
+            },
             result_path,
         )
 
 
 def train_llm_distributed(
-    cfg, init_state, trainset, seq_length, new_lr, save_path, num_processes
+    cfg, init_state, trainset, seq_length, new_lr, save_path, num_processes,
+    phase_log_target=None
 ):
     import torch.multiprocessing as mp
 
@@ -225,6 +262,7 @@ def train_llm_distributed(
             seq_length,
             new_lr,
             save_path,
+            phase_log_target,
             result_path,
         ),
         nprocs=num_processes,

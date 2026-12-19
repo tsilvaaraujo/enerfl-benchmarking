@@ -70,3 +70,21 @@ def test_extract_batch_graph_parallel_reads_labels_from_list():
     assert inputs is data_list
     assert labels.dtype == torch.long
     assert labels.tolist() == [1, 0, 1]
+
+
+def test_parallel_degree_base_model_is_one():
+    assert client._parallel_degree(torch.nn.Linear(4, 2)) == 1
+
+
+def test_parallel_degree_counts_data_parallel_device_ids():
+    class _Wrapped:
+        device_ids = [0, 1, 2]
+
+    assert client._parallel_degree(_Wrapped()) == 3
+
+
+def test_phase_log_target_reads_events_dir(monkeypatch):
+    monkeypatch.setenv("ENERGY_EVENTS_DIR", "/results/custom")
+    out_dir, host = client._phase_log_target()
+    assert out_dir == "/results/custom"
+    assert host and "." not in host

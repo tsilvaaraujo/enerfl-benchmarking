@@ -41,3 +41,38 @@ def test_no_device_index_leaves_placement_unset(monkeypatch):
     _patch_loaders(monkeypatch, captured)
     llm_pipeline.get_llm_model(_cfg())
     assert "device_map" not in captured["kwargs"]
+
+
+def test_build_phase_log_none_target_returns_none():
+    assert llm_pipeline._build_phase_log(None) is None
+
+
+def test_distributed_forwards_phase_log_target_to_spawn(monkeypatch):
+    import torch
+    import torch.multiprocessing as mp
+
+    captured = {}
+
+    def fake_spawn(fn, args, nprocs, join):
+        captured["args"] = args
+        captured["nprocs"] = nprocs
+        torch.save(
+            {"state": {}, "train_loss": 0.5, "phase_times": {"local_training_time": 1.0}},
+            args[-1],
+        )
+
+    monkeypatch.setattr(mp, "spawn", fake_spawn)
+    payload = llm_pipeline.train_llm_distributed(
+        cfg=object(),
+        init_state={},
+        trainset=[],
+        seq_length=8,
+        new_lr=1e-4,
+        save_path="",
+        num_processes=4,
+        phase_log_target=("/results/energy", "node0"),
+    )
+    assert captured["nprocs"] == 4
+    assert captured["args"][-2] == ("/results/energy", "node0")
+    assert payload["train_loss"] == 0.5
+    assert payload["phase_times"]["local_training_time"] == 1.0
