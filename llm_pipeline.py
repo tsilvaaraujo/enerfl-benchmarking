@@ -88,7 +88,7 @@ def cosine_annealing(
     return lrate_min + 0.5 * (lrate_max - lrate_min) * (1 + math.cos(cos_inner))
 
 
-def get_llm_model(model_cfg: DictConfig):
+def get_llm_model(model_cfg: DictConfig, device_index=None):
     if model_cfg.quantization == 4:
         quantization_config = BitsAndBytesConfig(load_in_4bit=True)
     elif model_cfg.quantization == 8:
@@ -100,10 +100,12 @@ def get_llm_model(model_cfg: DictConfig):
         )
 
     torch_dtype = getattr(model_cfg, "torch_dtype", None) or torch.bfloat16
+    placement = {"device_map": {"": device_index}} if device_index is not None else {}
     model = AutoModelForCausalLM.from_pretrained(
         model_cfg.name,
         quantization_config=quantization_config,
         torch_dtype=torch_dtype,
+        **placement,
     )
 
     model = prepare_model_for_kbit_training(
@@ -167,6 +169,70 @@ def train_llm(
         formatting_func=formatting_func,
     )
     return trainer.train()
+
+
+def _distributed_train_worker(
+    rank, world_size, cfg, init_state, trainset, seq_length, new_lr, save_path, result_path
+):
+    os.environ["RANK"] = str(rank)
+    os.environ["LOCAL_RANK"] = str(rank)
+    os.environ["WORLD_SIZE"] = str(world_size)
+    os.environ.setdefault("MASTER_ADDR", "127.0.0.1")
+    os.environ.setdefault("MASTER_PORT", "29513")
+    if torch.cuda.is_available():
+        torch.cuda.set_device(rank)
+        device_index = rank
+    else:
+        device_index = None
+
+    model = get_llm_model(cfg.model, device_index=device_index)
+    set_peft_model_state_dict(model, init_state)
+    tokenizer, formatting_func = get_tokenizer_and_data_collator(cfg.model.name)
+
+    training_args = build_training_arguments(cfg, save_path)
+    training_args.learning_rate = new_lr
+    training_args.ddp_find_unused_parameters = False
+    training_args.gradient_checkpointing_kwargs = {"use_reentrant": False}
+
+    results = train_llm(
+        model, tokenizer, formatting_func, training_args, trainset, seq_length
+    )
+
+    if rank == 0:
+        state = {
+            k: v.detach().cpu().to(torch.float32)
+            for k, v in get_peft_model_state_dict(model).items()
+        }
+        torch.save(
+            {"state": state, "train_loss": getattr(results, "training_loss", 0.0)},
+            result_path,
+        )
+
+
+def train_llm_distributed(
+    cfg, init_state, trainset, seq_length, new_lr, save_path, num_processes
+):
+    import torch.multiprocessing as mp
+
+    result_path = os.path.join(tempfile.gettempdir(), f"enerfl-ddp-{os.getpid()}.pt")
+    mp.spawn(
+        _distributed_train_worker,
+        args=(
+            num_processes,
+            cfg,
+            init_state,
+            trainset,
+            seq_length,
+            new_lr,
+            save_path,
+            result_path,
+        ),
+        nprocs=num_processes,
+        join=True,
+    )
+    payload = torch.load(result_path)
+    os.remove(result_path)
+    return payload
 
 
 def evaluate_llm(

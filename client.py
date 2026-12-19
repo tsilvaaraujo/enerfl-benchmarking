@@ -1,6 +1,7 @@
 import copy
 import os
 import socket
+import types
 import torch
 import torch.nn as nn
 from flwr.clientapp import ClientApp
@@ -17,6 +18,7 @@ from llm_pipeline import (
     load_llm_data,
     set_llm_state,
     train_llm,
+    train_llm_distributed,
 )
 from enerfl import ClientProfiler
 from feddyn_client import regularize_grads, updated_grad_state
@@ -223,18 +225,40 @@ def train(msg: Message, context: Context):
                 cfg.train.learning_rate_max,
                 cfg.train.learning_rate_min,
             )
-            training_args = build_training_arguments(
-                cfg, msg.content["config"].get("save_path", "")
+            save_path = msg.content["config"].get("save_path", "")
+            llm_gpus = (
+                _resolve_gpu_count(torch.device("cuda"))
+                if torch.cuda.is_available()
+                else 1
             )
-            training_args.learning_rate = new_lr
-            results = train_llm(
-                model=model,
-                tokenizer=tokenizer,
-                formatting_func=formatting_func,
-                training_args=training_args,
-                trainset=trainset,
-                seq_length=cfg.train.seq_length,
-            )
+            if llm_gpus > 1:
+                init_state = {
+                    k: v.detach().cpu()
+                    for k, v in get_peft_model_state_dict(model).items()
+                }
+                print(f"[device] llm ddp across {llm_gpus} gpus", flush=True)
+                payload = train_llm_distributed(
+                    cfg,
+                    init_state,
+                    trainset,
+                    cfg.train.seq_length,
+                    new_lr,
+                    save_path,
+                    llm_gpus,
+                )
+                set_llm_state(model, payload["state"])
+                results = types.SimpleNamespace(training_loss=payload["train_loss"])
+            else:
+                training_args = build_training_arguments(cfg, save_path)
+                training_args.learning_rate = new_lr
+                results = train_llm(
+                    model=model,
+                    tokenizer=tokenizer,
+                    formatting_func=formatting_func,
+                    training_args=training_args,
+                    trainset=trainset,
+                    seq_length=cfg.train.seq_length,
+                )
 
         with cp.stage("model_serialization"):
             peft_state = {
