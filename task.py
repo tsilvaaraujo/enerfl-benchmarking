@@ -269,7 +269,7 @@ def _get_federated_dataset(dataset_name: str, num_partitions: int) -> FederatedD
     )
 
 
-def load_data(partition_id, num_partitions, batch_size=32):
+def load_data(partition_id, num_partitions, batch_size=32, use_data_list=False):
     dataset_name = os.environ.get("DATASET", "CIFAR-10")
     model_name = os.environ.get("MODEL_NAME", "EfficientNet-B0")
     num_classes = _infer_num_classes(dataset_name)
@@ -282,7 +282,7 @@ def load_data(partition_id, num_partitions, batch_size=32):
 
         root = os.environ.get("GRAPH_DATA_ROOT", "data_graph")
         return load_graph_data(
-            partition_id, num_partitions, batch_size, root, dataset_name
+            partition_id, num_partitions, batch_size, root, dataset_name, use_data_list
         )
 
     if dataset_name not in DATASET_REGISTRY:

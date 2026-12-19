@@ -1,4 +1,5 @@
 import torch
+from torch_geometric.data import Data
 
 import client
 
@@ -45,3 +46,27 @@ def test_cpu_parallelizable_returns_base_model(monkeypatch):
     assert (
         client._forward_model(model, torch.device("cpu"), parallelizable=True) is model
     )
+
+
+def test_graph_single_gpu_returns_base_model():
+    model = torch.nn.Linear(3, 3)
+    assert (
+        client._forward_model(
+            model, torch.device("cpu"), parallelizable=False, is_graph=True
+        )
+        is model
+    )
+
+
+def test_extract_batch_graph_parallel_reads_labels_from_list():
+    data_list = [
+        Data(y=torch.tensor([[1]])),
+        Data(y=torch.tensor([[0]])),
+        Data(y=torch.tensor([[1]])),
+    ]
+    inputs, labels = client._extract_batch(
+        data_list, torch.device("cpu"), graph_parallel=True
+    )
+    assert inputs is data_list
+    assert labels.dtype == torch.long
+    assert labels.tolist() == [1, 0, 1]
