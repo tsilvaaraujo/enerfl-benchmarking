@@ -17,7 +17,9 @@ From: python:3.11-slim
         peft \
         trl \
         accelerate \
-        sentencepiece
+        sentencepiece \
+        torch_geometric \
+        ogb
     {{ QUANT_INSTALL }}
     mkdir -p /project
 

@@ -56,7 +56,7 @@ def formatting_prompts_func(example: dict[str, Any]) -> str:
 
 def get_tokenizer_and_data_collator(model_name: str):
     tokenizer = AutoTokenizer.from_pretrained(
-        model_name, use_fast=False, padding_side="right"
+        model_name, use_fast=False, legacy=True, padding_side="right"
     )
     tokenizer.pad_token = tokenizer.eos_token
     return tokenizer, formatting_prompts_func
