@@ -48,6 +48,7 @@ env_prefix() {
     printf "NUM_PARTITIONS='%s' " "${NUM_CLIENTS}"
     printf "CLIENTS_PER_NODE='%s' " "${CLIENTS_PER_NODE}"
     printf "PROFILER_MODE='%s' " "${PROFILER_MODE}"
+    printf "CLIENT_GPUS='%s' " "${CLIENT_GPUS:-1}"
     printf "JOB_ID='%s' " "${JOB_ID}"
 }
 

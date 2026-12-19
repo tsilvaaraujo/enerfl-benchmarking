@@ -107,6 +107,7 @@ MODEL_NAME='${model}'
 NUM_CLIENTS='${c_count}'
 EXEC_ID='${exec_id}'
 PROFILER_MODE='${PROFILER_MODE}'
+CLIENT_GPUS='${CLIENT_GPUS:-1}'
 EOF
     done < "${JOB_FILE}"
 
@@ -150,6 +151,7 @@ MODEL_NAME='${model}'
 NUM_CLIENTS='${c_count}'
 EXEC_ID='${exec_id}'
 PROFILER_MODE='${PROFILER_MODE}'
+CLIENT_GPUS='${CLIENT_GPUS:-1}'
 EOF
 
     B_TAG="enerfl-${exec_id}"
