@@ -115,6 +115,7 @@ def get_llm_model(model_cfg: DictConfig, device_index=None):
         model_cfg.name,
         quantization_config=quantization_config,
         torch_dtype=torch_dtype,
+        use_kernels=False,
         **placement,
     )
 

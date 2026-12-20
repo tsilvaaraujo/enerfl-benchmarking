@@ -43,6 +43,13 @@ def test_no_device_index_leaves_placement_unset(monkeypatch):
     assert "device_map" not in captured["kwargs"]
 
 
+def test_model_load_disables_hub_kernels(monkeypatch):
+    captured = {}
+    _patch_loaders(monkeypatch, captured)
+    llm_pipeline.get_llm_model(_cfg())
+    assert captured["kwargs"]["use_kernels"] is False
+
+
 def test_build_phase_log_none_target_returns_none():
     assert llm_pipeline._build_phase_log(None) is None
 
