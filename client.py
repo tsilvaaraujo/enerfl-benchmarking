@@ -44,6 +44,16 @@ def _phase_log_target():
     return out_dir, host
 
 
+def _mark_idle(cp: ClientProfiler) -> None:
+    """Mark the client idle after a round, mirroring the server wait phase.
+
+    The client is dormant between rounds while the server aggregates and the
+    slowest peer finishes. Emitting a wait marker here closes the last work
+    phase so that idle time is attributed to wait instead of inflating it.
+    """
+    cp.mark("wait")
+
+
 def _parallel_degree(forward_model) -> int:
     ids = getattr(forward_model, "device_ids", None)
     return len(ids) if ids else 1
@@ -293,6 +303,7 @@ def train(msg: Message, context: Context):
         if show_profiler_summary:
             cp.summary()
 
+        _mark_idle(cp)
         return Message(content=content, reply_to=msg)
 
     cp = ClientProfiler(
@@ -473,6 +484,7 @@ def train(msg: Message, context: Context):
     if show_profiler_summary:
         cp.summary()
 
+    _mark_idle(cp)
     return Message(content=content, reply_to=msg)
 
 @app.evaluate()
@@ -526,6 +538,7 @@ def evaluate(msg: Message, context: Context):
         if show_profiler_summary:
             cp.summary()
 
+        _mark_idle(cp)
         return Message(content=content, reply_to=msg)
 
     cp = ClientProfiler(
@@ -578,4 +591,5 @@ def evaluate(msg: Message, context: Context):
     if show_profiler_summary:
         cp.summary()
 
+    _mark_idle(cp)
     return Message(content=content, reply_to=msg)

@@ -88,3 +88,36 @@ def test_phase_log_target_reads_events_dir(monkeypatch):
     out_dir, host = client._phase_log_target()
     assert out_dir == "/results/custom"
     assert host and "." not in host
+
+
+def test_mark_idle_writes_wait_phase_between_rounds(tmp_path):
+    from enerfl import ClientProfiler
+    from enerfl.analysis.phases import PhaseLog
+    from enerfl.energy import PhaseLogWriter
+
+    path = str(tmp_path / "node0.events.csv")
+    stamps = iter([10, 20, 30, 40])
+    writer = PhaseLogWriter(path, wall_clock=lambda: next(stamps))
+    cp = ClientProfiler(enabled=True, phase_log=writer)
+
+    with cp.stage("local_training"):
+        pass
+    client._mark_idle(cp)
+    with cp.stage("model_creation"):
+        pass
+    writer.close()
+
+    intervals = PhaseLog.from_csv(path).intervals(end_ns=40)
+    assert [iv.phase for iv in intervals] == ["local_training", "wait", "model_creation"]
+    wait = next(iv for iv in intervals if iv.phase == "wait")
+    assert wait.end_ns - wait.start_ns == 10
+
+
+def test_mark_idle_is_noop_when_profiler_disabled(tmp_path):
+    from enerfl import ClientProfiler
+    from enerfl.energy import PhaseLogWriter
+
+    events = tmp_path / "node1.events.csv"
+    cp = ClientProfiler(enabled=False, phase_log=PhaseLogWriter(str(events)))
+    client._mark_idle(cp)
+    assert not events.exists()
