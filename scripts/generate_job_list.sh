@@ -20,10 +20,17 @@ for rep in $(seq 1 "${REPETITIONS}"); do
         for combo in ${COMBOS}; do
             model="${combo%%=*}"
             datasets_csv="${combo#*=}"
+            algos="${ALGORITHMS}"
+            for llm_model in ${LLM_MODELS:-}; do
+                if [[ "${model}" == "${llm_model}" ]]; then
+                    algos="${LLM_ALGORITHMS}"
+                    break
+                fi
+            done
             IFS=',' read -ra datasets <<< "${datasets_csv}"
             for dataset_raw in "${datasets[@]}"; do
                 dataset="${dataset_raw//_/ }"
-                for algo in ${ALGORITHMS}; do
+                for algo in ${algos}; do
                     printf '%s|%s|%s|%s|%s\n' \
                         "${dataset}" "${algo}" "${model}" "${c_count}" "${rep}" \
                         >> "${JOB_FILE}"
@@ -38,5 +45,12 @@ echo "Generated ${total} job(s) in ${JOB_FILE}"
 
 echo ""
 echo "Breakdown by (model, dataset):"
-awk -F'|' '{ printf "  %-16s %-30s %s reps × %s algos × %s client-counts\n", $3, $1, "'"${REPETITIONS}"'", "'"$(echo ${ALGORITHMS} | wc -w | tr -d ' ')"'", "'"$(echo ${CLIENTS_COUNT} | wc -w | tr -d ' ')"'" }' \
-    "${JOB_FILE}" | sort -u
+awk -F'|' '
+    { jobs[$3"|"$1]++; algo[$3"|"$1"|"$2]=1 }
+    END {
+        for (k in algo) { split(k, p, "|"); n[p[1]"|"p[2]]++ }
+        for (g in jobs) {
+            split(g, p, "|")
+            printf "  %-16s %-30s %d job(s), %d algo(s)\n", p[1], p[2], jobs[g], n[g]
+        }
+    }' "${JOB_FILE}" | sort
