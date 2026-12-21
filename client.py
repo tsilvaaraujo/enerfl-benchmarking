@@ -19,7 +19,7 @@ from llm_pipeline import (
     train_llm,
     train_llm_distributed,
 )
-from enerfl import ClientProfiler
+from enerfl import ClientProfiler, profiled_client
 from feddyn_client import regularize_grads, updated_grad_state
 from moon import FeatureReturningModel, contrastive_loss
 from sam import SAM
@@ -44,14 +44,12 @@ def _phase_log_target():
     return out_dir, host
 
 
-def _mark_idle(cp: ClientProfiler) -> None:
-    """Mark the client idle after a round, mirroring the server wait phase.
-
-    The client is dormant between rounds while the server aggregates and the
-    slowest peer finishes. Emitting a wait marker here closes the last work
-    phase so that idle time is attributed to wait instead of inflating it.
-    """
-    cp.mark("wait")
+def _make_profiler(context: Context) -> ClientProfiler:
+    return ClientProfiler(
+        algorithm_name=os.environ.get("ALGO", "FedAvg"),
+        enabled=bool(context.run_config.get("profiler-enabled", True)),
+        phase_log=_make_phase_log(),
+    )
 
 
 def _parallel_degree(forward_model) -> int:
@@ -206,7 +204,8 @@ def _log_device(device) -> None:
 
 
 @app.train()
-def train(msg: Message, context: Context):
+@profiled_client(_make_profiler)
+def train(msg: Message, context: Context, cp: ClientProfiler):
     show_profiler_summary = os.environ.get("PROFILER_SUMMARY", "").lower() in (
         "1",
         "true",
@@ -217,11 +216,6 @@ def train(msg: Message, context: Context):
 
     if _is_llm_run():
         os.environ.setdefault("TOKENIZERS_PARALLELISM", "true")
-        cp = ClientProfiler(
-            algorithm_name=algo_name,
-            enabled=profiler_enabled,
-            phase_log=_make_phase_log(),
-        )
 
         cfg = build_llm_config(context.run_config)
         partition_id = context.node_config.get("partition-id", 0)
@@ -303,14 +297,7 @@ def train(msg: Message, context: Context):
         if show_profiler_summary:
             cp.summary()
 
-        _mark_idle(cp)
         return Message(content=content, reply_to=msg)
-
-    cp = ClientProfiler(
-        algorithm_name=algo_name,
-        enabled=profiler_enabled,
-        phase_log=_make_phase_log(),
-    )
 
     with cp.stage("model_creation"):
         model = get_model()
@@ -494,22 +481,15 @@ def train(msg: Message, context: Context):
     if show_profiler_summary:
         cp.summary()
 
-    _mark_idle(cp)
     return Message(content=content, reply_to=msg)
 
 @app.evaluate()
-def evaluate(msg: Message, context: Context):
+@profiled_client(_make_profiler)
+def evaluate(msg: Message, context: Context, cp: ClientProfiler):
     show_profiler_summary = False
-    algo_name = os.environ.get("ALGO", "FedAvg")
-    profiler_enabled = bool(context.run_config.get("profiler-enabled", True))
 
     if _is_llm_run():
         os.environ.setdefault("TOKENIZERS_PARALLELISM", "true")
-        cp = ClientProfiler(
-            algorithm_name=algo_name,
-            enabled=profiler_enabled,
-            phase_log=_make_phase_log(),
-        )
 
         cfg = build_llm_config(context.run_config)
         partition_id = context.node_config.get("partition-id", 0)
@@ -548,14 +528,7 @@ def evaluate(msg: Message, context: Context):
         if show_profiler_summary:
             cp.summary()
 
-        _mark_idle(cp)
         return Message(content=content, reply_to=msg)
-
-    cp = ClientProfiler(
-        algorithm_name=algo_name,
-        enabled=profiler_enabled,
-        phase_log=_make_phase_log(),
-    )
 
     with cp.stage("model_creation"):
         model = get_model()
@@ -601,5 +574,4 @@ def evaluate(msg: Message, context: Context):
     if show_profiler_summary:
         cp.summary()
 
-    _mark_idle(cp)
     return Message(content=content, reply_to=msg)
