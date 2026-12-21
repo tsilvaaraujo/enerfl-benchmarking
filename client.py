@@ -21,7 +21,7 @@ from llm_pipeline import (
 )
 from enerfl import ClientProfiler
 from feddyn_client import regularize_grads, updated_grad_state
-from moon import classifier_module, contrastive_loss, forward_with_features
+from moon import FeatureReturningModel, contrastive_loss
 from sam import SAM
 from scaffold import apply_control_correction, updated_client_control
 from topk import flatten, sparsify
@@ -368,15 +368,29 @@ def train(msg: Message, context: Context):
             moon_mu = float(os.environ.get("MOON_MU", "1.0") or 1.0)
             moon_tau = float(os.environ.get("MOON_TAU", "0.5") or 0.5)
             model_name = os.environ.get("MODEL_NAME", "EfficientNet-B0")
-            classifier = classifier_module(model, model_name)
+            moon_parallel = device.type == "cuda" and not graph_run
             global_model = _frozen_copy(model)
-            global_classifier = classifier_module(global_model, model_name)
             prev_model = _load_moon_prev(context, model)
-            prev_classifier = (
-                classifier_module(prev_model, model_name)
+            moon_model = _forward_model(
+                FeatureReturningModel(model, model_name),
+                device,
+                parallelizable=moon_parallel,
+            )
+            moon_global = _forward_model(
+                FeatureReturningModel(global_model, model_name),
+                device,
+                parallelizable=moon_parallel,
+            )
+            moon_prev = (
+                _forward_model(
+                    FeatureReturningModel(prev_model, model_name),
+                    device,
+                    parallelizable=moon_parallel,
+                )
                 if prev_model is not None
                 else None
             )
+            forward_model = moon_model
         if use_scaffold:
             scaffold_lr = 0.01
             control = [
@@ -403,16 +417,12 @@ def train(msg: Message, context: Context):
                 continue
             if use_moon:
                 optimizer.zero_grad()
-                logits, z = forward_with_features(model, classifier, inputs)
+                logits, z = moon_model(inputs)
                 loss = criterion(logits, labels)
-                if prev_model is not None:
+                if moon_prev is not None:
                     with torch.no_grad():
-                        _, z_global = forward_with_features(
-                            global_model, global_classifier, inputs
-                        )
-                        _, z_prev = forward_with_features(
-                            prev_model, prev_classifier, inputs
-                        )
+                        _, z_global = moon_global(inputs)
+                        _, z_prev = moon_prev(inputs)
                     loss = loss + moon_mu * contrastive_loss(
                         z, z_global, z_prev, moon_tau
                     )
