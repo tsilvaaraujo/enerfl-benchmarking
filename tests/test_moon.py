@@ -5,7 +5,12 @@ import pytest
 import torch
 import torch.nn as nn
 
-from moon import classifier_module, contrastive_loss, forward_with_features
+from moon import (
+    FeatureReturningModel,
+    classifier_module,
+    contrastive_loss,
+    forward_with_features,
+)
 
 
 def test_contrastive_loss_rewards_closeness_to_the_global_model():
@@ -38,3 +43,31 @@ def test_classifier_module_selects_the_final_layer_by_model_name():
     assert classifier_module(types.SimpleNamespace(fc=fc), "ResNet-50") is fc
     fc2 = nn.Linear(2, 2)
     assert classifier_module(types.SimpleNamespace(fc2=fc2), "SimpleCNN") is fc2
+
+
+class _TwoLayerNet(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.fc1 = nn.Linear(4, 8)
+        self.fc2 = nn.Linear(8, 2)
+
+    def forward(self, x):
+        return self.fc2(torch.relu(self.fc1(x)))
+
+
+def test_feature_returning_model_returns_logits_and_penultimate_features():
+    torch.manual_seed(0)
+    net = _TwoLayerNet()
+    wrapped = FeatureReturningModel(net, "SimpleCNN")
+    x = torch.randn(3, 4)
+
+    logits, z = wrapped(x)
+
+    assert torch.allclose(logits, net(x))
+    assert torch.allclose(z, torch.relu(net.fc1(x)))
+
+
+def test_feature_returning_model_shares_parameters_with_the_wrapped_model():
+    net = _TwoLayerNet()
+    wrapped = FeatureReturningModel(net, "SimpleCNN")
+    assert [id(p) for p in wrapped.parameters()] == [id(p) for p in net.parameters()]

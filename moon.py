@@ -1,4 +1,5 @@
 import torch
+import torch.nn as nn
 import torch.nn.functional as F
 
 
@@ -39,6 +40,25 @@ def forward_with_features(model, classifier, inputs):
     with _FeatureCapture(classifier) as capture:
         logits = model(inputs)
     return logits, capture.features
+
+
+class FeatureReturningModel(nn.Module):
+    """Wrap a model so forward returns both logits and penultimate features.
+
+    MOON needs the representation feeding the classifier. Capturing it with a
+    forward hook does not survive DataParallel replication, so this module
+    resolves the classifier from its own model on each call and returns the
+    features as part of the output, which DataParallel gathers correctly.
+    """
+
+    def __init__(self, model, model_name):
+        super().__init__()
+        self.model = model
+        self._model_name = model_name
+
+    def forward(self, inputs):
+        classifier = classifier_module(self.model, self._model_name)
+        return forward_with_features(self.model, classifier, inputs)
 
 
 def contrastive_loss(z, z_global, z_prev, tau):
